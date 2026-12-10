@@ -3,6 +3,7 @@ import { validateEnv } from './env';
 const valid = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/bookeasy',
   REDIS_URL: 'redis://localhost:6379',
+  JWT_ACCESS_SECRET: 'x'.repeat(32),
 };
 
 describe('validateEnv', () => {
@@ -28,6 +29,12 @@ describe('validateEnv', () => {
   it('rejects a non-postgres database URL', () => {
     expect(() => validateEnv({ ...valid, DATABASE_URL: 'mysql://localhost/db' })).toThrow(
       /DATABASE_URL/,
+    );
+  });
+
+  it('rejects a short JWT secret', () => {
+    expect(() => validateEnv({ ...valid, JWT_ACCESS_SECRET: 'too-short' })).toThrow(
+      /JWT_ACCESS_SECRET/,
     );
   });
 

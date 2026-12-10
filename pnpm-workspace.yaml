@@ -6,6 +6,8 @@ packages:
 allowBuilds:
   '@parcel/watcher': false # ships prebuilt binaries; its script is only a fallback
   '@scarf/scarf': false # install-time telemetry pinger bundled with swagger-ui
+  argon2: true # installs a prebuilt native binary for password hashing
+  esbuild: true # verifies its platform binary (used by tsx for the seed script)
   '@prisma/engines': true # downloads the migration engine binary used by prisma migrate
   prisma: true # version-compatibility check
   sharp: false

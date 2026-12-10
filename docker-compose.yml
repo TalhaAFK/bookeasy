@@ -43,6 +43,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-bookeasy}:${POSTGRES_PASSWORD:-bookeasy}@db:5432/${POSTGRES_DB:-bookeasy}
       REDIS_URL: redis://redis:6379
       WEB_ORIGIN: http://localhost:3000
+      # Read from the root .env; compose refuses to start if it's missing.
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
     ports: ['4000:4000']
     depends_on:
       db: { condition: service_healthy }

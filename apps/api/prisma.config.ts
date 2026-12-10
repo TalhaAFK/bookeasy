@@ -6,7 +6,7 @@ config({ path: '../../.env', quiet: true });
 
 export default defineConfig({
   schema: 'prisma/schema.prisma',
-  migrations: { path: 'prisma/migrations' },
+  migrations: { path: 'prisma/migrations', seed: 'tsx prisma/seed.ts' },
   // `prisma generate` doesn't need a database, so don't fail when DATABASE_URL is unset (CI, Docker build).
   datasource: { url: process.env.DATABASE_URL ?? '' },
 });

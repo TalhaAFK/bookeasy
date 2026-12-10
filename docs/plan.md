@@ -60,7 +60,7 @@ flowchart LR
 
 ## Database schema
 
-See the ER diagram in the README once M2 lands (`apps/api/prisma/schema.prisma` is the source of truth).
+ER diagram of what exists so far: [README → Data model](../README.md#data-model) (`apps/api/prisma/schema.prisma` is the source of truth).
 Entities: User, RefreshToken, Membership, Business, StaffMember, Service, StaffService, WorkingHours,
 TimeOff, Customer, Booking, Subscription, UsageCounter, StripeEvent, AssistantSession.
 

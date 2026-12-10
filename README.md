@@ -9,14 +9,14 @@ an owner dashboard, email reminders, subscription plans and an AI booking assist
 
 ## Tech stack
 
-| Layer    | Choice                                                                        |
-| -------- | ----------------------------------------------------------------------------- |
-| Monorepo | pnpm workspaces + Turborepo (`apps/web`, `apps/api`, `packages/shared`)       |
-| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui      |
-| Backend  | NestJS 12, REST + OpenAPI (Swagger), Zod validation, pino logging             |
-| Data     | PostgreSQL 18 + Prisma 7, Redis 8 (+ BullMQ from M5)                          |
-| Quality  | ESLint, Prettier, Jest, Playwright (M3), Conventional Commits, GitHub Actions |
-| Infra    | Docker / docker-compose; Vercel (web) + Render (API)                          |
+| Layer    | Choice                                                                   |
+| -------- | ------------------------------------------------------------------------ |
+| Monorepo | pnpm workspaces + Turborepo (`apps/web`, `apps/api`, `packages/shared`)  |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui |
+| Backend  | NestJS 12, REST + OpenAPI (Swagger), Zod validation, pino logging        |
+| Data     | PostgreSQL 18 + Prisma 7, Redis 8 (+ BullMQ from M5)                     |
+| Quality  | ESLint, Prettier, Jest, Playwright, Conventional Commits, GitHub Actions |
+| Infra    | Docker / docker-compose; Vercel (web) + Render (API)                     |
 
 ## Run locally
 
@@ -26,24 +26,121 @@ Prerequisites: Node 24 (`nvm install`), pnpm (`corepack enable`), Docker.
 cp .env.example .env
 pnpm install
 
-# Option A — everything in containers
+# Option A — everything in containers (the API applies migrations when it starts)
 docker compose up --build            # web http://localhost:3000 · api http://localhost:4000
 
 # Option B — infrastructure in Docker, apps on the host with hot reload
 docker compose up -d db redis mailpit
+pnpm --filter @bookeasy/api db:migrate
 pnpm dev
+
+# Either way, load the demo business (safe to re-run: it resets the demo data)
+pnpm --filter @bookeasy/api db:seed
 ```
+
+Demo logins (public on purpose, for local use and the live demo) — business "Glow Salon & Spa":
+
+| Role  | Email                | Password        |
+| ----- | -------------------- | --------------- |
+| Owner | `demo@bookeasy.app`  | `demo-password` |
+| Staff | `hamza@bookeasy.app` | `demo-password` |
 
 Useful URLs: API docs <http://localhost:4000/api/docs> · health <http://localhost:4000/health/ready>
 · email inbox (Mailpit) <http://localhost:8025>
 
 ## Scripts
 
-| Command                        | What it does                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------- |
-| `pnpm dev`                     | Run web + API in watch mode                                                     |
-| `pnpm build`                   | Build every package (Turborepo, cached)                                         |
-| `pnpm lint` / `pnpm typecheck` | ESLint / TypeScript across the repo                                             |
-| `pnpm test`                    | Unit tests                                                                      |
-| `pnpm test:integration`        | API tests against real Postgres + Redis (needs `docker compose up -d db redis`) |
-| `pnpm format`                  | Prettier                                                                        |
+| Command                                  | What it does                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `pnpm dev`                               | Run web + API in watch mode                                                     |
+| `pnpm build`                             | Build every package (Turborepo, cached)                                         |
+| `pnpm lint` / `pnpm typecheck`           | ESLint / TypeScript across the repo                                             |
+| `pnpm test`                              | Unit tests                                                                      |
+| `pnpm test:integration`                  | API tests against real Postgres + Redis (needs `docker compose up -d db redis`) |
+| `pnpm --filter @bookeasy/web test:e2e`   | Playwright browser tests, desktop + mobile (reuses `pnpm dev` if running)       |
+| `pnpm --filter @bookeasy/api db:migrate` | Create/apply migrations in development                                          |
+| `pnpm --filter @bookeasy/api db:seed`    | Reset the demo business and logins                                              |
+| `pnpm format`                            | Prettier                                                                        |
+
+## Data model
+
+`apps/api/prisma/schema.prisma` is the source of truth. Every business-owned row carries a
+`businessId` (row-level multi-tenancy, [ADR 0006](docs/adr/0006-row-level-multi-tenancy.md)).
+Working hours are local minutes in the business's timezone; instants are UTC `timestamptz`
+([ADR 0007](docs/adr/0007-schedule-in-local-time-bookings-in-utc.md)).
+
+```mermaid
+erDiagram
+  User ||--o{ RefreshToken : "has sessions"
+  User ||--o{ Membership : "belongs to"
+  Business ||--o{ Membership : "has members"
+  User |o--o| StaffMember : "may log in as"
+  Business ||--o{ StaffMember : employs
+  Business ||--o{ Service : offers
+  StaffMember ||--o{ StaffService : performs
+  Service ||--o{ StaffService : "performed by"
+  StaffMember ||--o{ WorkingHours : works
+  Business ||--o{ TimeOff : "closed (staffId null)"
+  StaffMember |o--o{ TimeOff : "on leave"
+
+  User {
+    uuid id PK
+    string email UK "lowercased"
+    string passwordHash "argon2id"
+  }
+  RefreshToken {
+    uuid id PK
+    string tokenHash UK "SHA-256, never the token"
+    uuid familyId "reuse revokes the family"
+    timestamptz expiresAt
+    timestamptz revokedAt
+  }
+  Membership {
+    uuid userId PK
+    uuid businessId PK
+    enum role "OWNER | STAFF"
+  }
+  Business {
+    uuid id PK
+    string slug UK "public booking page"
+    string timezone "IANA, default Asia/Karachi"
+    bool autoConfirm
+    int slotStepMinutes
+    enum plan "FREE | PRO"
+  }
+  StaffMember {
+    uuid id PK
+    uuid businessId FK
+    uuid userId FK, UK "null = no login"
+    bool isActive
+  }
+  Service {
+    uuid id PK
+    uuid businessId FK
+    int durationMinutes
+    int bufferAfterMinutes
+    int priceMinor "paisa, never floats"
+    bool isActive "soft delete"
+  }
+  StaffService {
+    uuid staffId PK
+    uuid serviceId PK
+  }
+  WorkingHours {
+    uuid id PK
+    uuid staffId FK
+    int weekday "1 = Mon ... 7 = Sun"
+    int startMinute "local minutes"
+    int endMinute
+  }
+  TimeOff {
+    uuid id PK
+    uuid businessId FK
+    uuid staffId FK "null = whole business"
+    timestamptz startsAt
+    timestamptz endsAt
+  }
+```
+
+Bookings, customers, subscriptions and usage counters arrive in later milestones (see the
+[plan](docs/plan.md#database-schema)).

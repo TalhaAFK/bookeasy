@@ -24,7 +24,14 @@
     "test:integration": {
       "dependsOn": ["^build", "generate"],
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "LOG_LEVEL", "NODE_ENV", "WEB_ORIGIN"]
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "REDIS_URL",
+        "LOG_LEVEL",
+        "NODE_ENV",
+        "WEB_ORIGIN",
+        "JWT_ACCESS_SECRET"
+      ]
     },
     "dev": {
       "dependsOn": ["^build", "generate"],
