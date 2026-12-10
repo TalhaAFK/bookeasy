@@ -1,0 +1,28 @@
+# 0006 — Row-level multi-tenancy with a membership guard
+
+**Status:** Accepted · 2026-12-10
+
+## Context
+
+Every business's data must be invisible to every other business. Options: a database (or
+schema) per tenant, Postgres row-level security, or a `business_id` column checked by the API.
+
+## Decision
+
+- Every tenant-owned row carries `business_id`; a `memberships` table links users to
+  businesses with a role (`OWNER` or `STAFF`).
+- Business-scoped routes live under `/businesses/:businessId/…`. `BusinessAccessGuard` runs
+  before any handler: it loads the caller's membership, enforces `@Roles(...)`, and blocks
+  deactivated staff. Non-members get **404, not 403**, so ids of other businesses can't be
+  probed.
+- Services look up child records with `WHERE id = ? AND business_id = ?`, so an id from
+  another tenant behaves exactly like a missing one — even through the caller's own business.
+- Finer rules live in the service layer: staff can change only **their own** hours and time off.
+
+## Consequences
+
+- One database and one migration path; simple to run on free hosting.
+- Isolation depends on every query including `business_id`. Integration tests attack it
+  directly (cross-tenant reads, writes and foreign ids). Postgres row-level security would
+  add a second layer and is listed under "what I'd do next".
+- In the MVP a user belongs to one business; the schema already allows several.
