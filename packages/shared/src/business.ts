@@ -24,27 +24,38 @@ export function slugify(name: string): string {
     .replace(/-+$/, '');
 }
 
+// Fields without defaults: update schemas must contain only what the client sent.
+// (In Zod 4, .partial() still applies .default() values, so a PATCH {name} would reset
+// the time zone. Defaults therefore live only in the create schema.)
 const businessFields = {
   name: z.string().trim().min(2, 'Enter the business name').max(100),
   slug: slugSchema,
-  timezone: timeZoneSchema.default('Asia/Karachi'),
+  timezone: timeZoneSchema,
   phone: z.string().trim().max(30).optional(),
   address: z.string().trim().max(200).optional(),
-  autoConfirm: z.boolean().default(true),
-  slotStepMinutes: z
-    .union([z.literal(5), z.literal(10), z.literal(15), z.literal(30), z.literal(60)])
-    .default(15),
+  autoConfirm: z.boolean(),
+  slotStepMinutes: z.union([
+    z.literal(5),
+    z.literal(10),
+    z.literal(15),
+    z.literal(30),
+    z.literal(60),
+  ]),
   minLeadMinutes: z
     .number()
     .int()
     .min(0)
-    .max(7 * 24 * 60)
-    .default(60),
-  maxAdvanceDays: z.number().int().min(1).max(365).default(60),
+    .max(7 * 24 * 60),
+  maxAdvanceDays: z.number().int().min(1).max(365),
 };
 
 export const createBusinessSchema = z.object({
   ...businessFields,
+  timezone: businessFields.timezone.default('Asia/Karachi'),
+  autoConfirm: businessFields.autoConfirm.default(true),
+  slotStepMinutes: businessFields.slotStepMinutes.default(15),
+  minLeadMinutes: businessFields.minLeadMinutes.default(60),
+  maxAdvanceDays: businessFields.maxAdvanceDays.default(60),
   /** Solo businesses: the owner also takes appointments, so create a staff profile for them. */
   ownerIsStaff: z.boolean().default(true),
 });

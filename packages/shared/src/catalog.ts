@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { emailSchema } from './auth.js';
 
-export const createServiceSchema = z.object({
+const serviceFields = {
   name: z.string().trim().min(2, 'Enter a service name').max(80),
   description: z.string().trim().max(500).optional(),
   durationMinutes: z
@@ -10,15 +10,19 @@ export const createServiceSchema = z.object({
     .min(5, 'At least 5 minutes')
     .max(8 * 60, 'At most 8 hours'),
   /** Cleanup/prep time after the appointment, blocked on the calendar but not shown to customers. */
-  bufferAfterMinutes: z.number().int().min(0).max(120).default(0),
+  bufferAfterMinutes: z.number().int().min(0).max(120),
   /** Price in minor units (paisa). */
   priceMinor: z.number().int().min(0).max(100_000_000),
+};
+
+export const createServiceSchema = z.object({
+  ...serviceFields,
+  bufferAfterMinutes: serviceFields.bufferAfterMinutes.default(0),
 });
 export type CreateServiceInput = z.input<typeof createServiceSchema>;
 
-export const updateServiceSchema = createServiceSchema.partial().extend({
-  isActive: z.boolean().optional(),
-});
+// Built from fields without defaults so a partial update never resets other fields.
+export const updateServiceSchema = z.object({ ...serviceFields, isActive: z.boolean() }).partial();
 export type UpdateServiceInput = z.input<typeof updateServiceSchema>;
 
 export interface ServiceDto {
