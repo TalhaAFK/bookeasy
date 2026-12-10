@@ -2,6 +2,7 @@ import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { BellRing, CalendarCheck2, MessagesSquare, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
 
 const features = [
   {
@@ -31,7 +32,17 @@ const features = [
 
 export default function HomePage() {
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-16 px-6 py-16 sm:py-24">
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-16 px-6 py-6 sm:pb-24">
+      <header className="flex items-center justify-between">
+        <span className="flex items-center gap-2 font-semibold">
+          <CalendarCheck2 className="size-5" aria-hidden />
+          BookEasy
+        </span>
+        <Link href="/login" className={buttonVariants({ variant: 'ghost' })}>
+          Log in
+        </Link>
+      </header>
+
       <section className="flex flex-col items-start gap-6">
         <Badge variant="secondary">For clinics, salons and tutors in Pakistan</Badge>
         <h1 className="max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">
@@ -42,9 +53,12 @@ export default function HomePage() {
           free — and reminds customers so they show up.
         </p>
         <div className="flex flex-wrap gap-3">
-          <a href="#features" className={buttonVariants({ size: 'lg' })}>
-            See how it works
-          </a>
+          <Link href="/register" className={buttonVariants({ size: 'lg' })}>
+            Get started free
+          </Link>
+          <Link href="/login" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
+            Try the demo
+          </Link>
           <a href="/api/docs" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
             API docs
           </a>
