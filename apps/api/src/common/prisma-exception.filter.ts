@@ -19,6 +19,9 @@ export class PrismaExceptionFilter implements ExceptionFilter {
 export function mapPrismaError(
   error: Prisma.PrismaClientKnownRequestError,
 ): { statusCode: number; message: string } | null {
+  if (isOverlapViolation(error)) {
+    return { statusCode: HttpStatus.CONFLICT, message: 'That time is no longer available' };
+  }
   switch (error.code) {
     case 'P2002': // unique constraint
       return { statusCode: HttpStatus.CONFLICT, message: 'This already exists' };
@@ -36,4 +39,20 @@ export function mapPrismaError(
 
 export function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
+/** Postgres SQLSTATE for an exclusion constraint violation. */
+const EXCLUSION_VIOLATION = '23P01';
+
+/**
+ * True when an insert/update hit an exclusion constraint — in this schema, only
+ * `bookings_no_overlap` (a staff member double-booked). Prisma 7 with the pg adapter reports it
+ * as a known request error with a generic code (P2039), so match the underlying SQLSTATE.
+ */
+export function isOverlapViolation(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  const cause = (
+    error.meta?.driverAdapterError as { cause?: { originalCode?: string; code?: string } }
+  )?.cause;
+  return cause?.originalCode === EXCLUSION_VIOLATION || cause?.code === EXCLUSION_VIOLATION;
 }

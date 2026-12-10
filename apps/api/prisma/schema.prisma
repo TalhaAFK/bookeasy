@@ -24,6 +24,15 @@ enum Plan {
   PRO
 }
 
+/// PENDING and CONFIRMED both hold the slot; only CANCELLED frees it.
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
 model User {
   id           String   @id @default(uuid(7)) @db.Uuid
   /// Always stored lowercased (normalised by the shared Zod schema).
@@ -79,6 +88,8 @@ model Business {
   staff       StaffMember[]
   services    Service[]
   timeOff     TimeOff[]
+  customers   Customer[]
+  bookings    Booking[]
 
   @@map("businesses")
 }
@@ -114,6 +125,7 @@ model StaffMember {
   services     StaffService[]
   workingHours WorkingHours[]
   timeOff      TimeOff[]
+  bookings     Booking[]
 
   @@index([businessId])
   @@map("staff_members")
@@ -135,6 +147,7 @@ model Service {
 
   business Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
   staff    StaffService[]
+  bookings Booking[]
 
   @@index([businessId])
   @@map("services")
@@ -185,4 +198,55 @@ model TimeOff {
 
   @@index([businessId, startsAt])
   @@map("time_off")
+}
+
+/// Someone who booked with a business. One row per (business, email): customers belong to
+/// a business, not to the platform.
+model Customer {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  name       String
+  /// Always stored lowercased (normalised by the shared Zod schema).
+  email      String
+  phone      String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@unique([businessId, email])
+  @@map("customers")
+}
+
+/// An appointment. Instants are UTC. The migration adds an exclusion constraint so one staff
+/// member's non-cancelled bookings can never overlap on [startAt, blockedUntil), even when
+/// two requests race (see ADR 0008).
+model Booking {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  businessId      String        @map("business_id") @db.Uuid
+  staffId         String        @map("staff_id") @db.Uuid
+  serviceId       String        @map("service_id") @db.Uuid
+  customerId      String        @map("customer_id") @db.Uuid
+  startAt         DateTime      @map("start_at") @db.Timestamptz(3)
+  /// When the service itself ends.
+  endAt           DateTime      @map("end_at") @db.Timestamptz(3)
+  /// endAt plus the service's buffer: the staff member is busy until then.
+  blockedUntil    DateTime      @map("blocked_until") @db.Timestamptz(3)
+  status          BookingStatus
+  /// SHA-256 of the customer's manage link token; the token itself is never stored.
+  manageTokenHash String        @unique @map("manage_token_hash")
+  notes           String?
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff    StaffMember @relation(fields: [staffId], references: [id], onDelete: NoAction)
+  service  Service     @relation(fields: [serviceId], references: [id], onDelete: NoAction)
+  customer Customer    @relation(fields: [customerId], references: [id], onDelete: NoAction)
+
+  @@index([businessId, startAt])
+  @@index([staffId, startAt])
+  @@index([customerId])
+  @@map("bookings")
 }
