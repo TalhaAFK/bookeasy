@@ -23,7 +23,11 @@ RUN pnpm turbo run build --filter=@bookeasy/web
 
 # "standalone" output contains a minimal server.js plus only the node_modules it needs.
 FROM node:24-alpine AS runtime
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+# Server components also call the API at request time (e.g. the public booking page), so the
+# address is needed at runtime too. ARGs don't cross stages; declare it again.
+ARG API_INTERNAL_URL=http://localhost:4000
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
+    API_INTERNAL_URL=$API_INTERNAL_URL
 WORKDIR /app
 COPY --from=build --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
