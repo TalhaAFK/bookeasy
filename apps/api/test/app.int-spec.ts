@@ -43,15 +43,16 @@ describe('App (integration)', () => {
   });
 
   it('allows CORS only for the configured web origin', async () => {
-    const allowed = await request(app.getHttpServer())
-      .get('/health')
-      .set('Origin', process.env.WEB_ORIGIN ?? 'http://localhost:3000');
-    expect(allowed.headers['access-control-allow-origin']).toBeDefined();
+    const webOrigin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
+    const allowed = await request(app.getHttpServer()).get('/health').set('Origin', webOrigin);
+    expect(allowed.headers['access-control-allow-origin']).toBe(webOrigin);
 
-    const blocked = await request(app.getHttpServer())
+    // The server always names the one allowed origin; the *browser* enforces CORS by
+    // comparing it with the page's origin, so evil.example's script can't read the response.
+    const other = await request(app.getHttpServer())
       .get('/health')
       .set('Origin', 'https://evil.example');
-    expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
+    expect(other.headers['access-control-allow-origin']).not.toBe('https://evil.example');
   });
 
   it('serves the OpenAPI document', async () => {
