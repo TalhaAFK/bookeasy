@@ -1,5 +1,7 @@
 // Prisma schema — the source of truth for the database.
-// Models arrive in M2; M1 only wires up the client and migrations.
+// Conventions: UUIDv7 ids (time-ordered, so inserts append to the index), timestamps in
+// timestamptz, snake_case table/column names in Postgres, camelCase in TypeScript.
+// CHECK constraints Prisma can't express live in the migration SQL (see migrations/).
 
 generator client {
   provider     = "prisma-client"
@@ -10,4 +12,177 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  STAFF
+}
+
+enum Plan {
+  FREE
+  PRO
+}
+
+model User {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  /// Always stored lowercased (normalised by the shared Zod schema).
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships   Membership[]
+  refreshTokens RefreshToken[]
+  staffProfile  StaffMember?
+
+  @@map("users")
+}
+
+/// Opaque refresh tokens. Only a SHA-256 hash is stored, so a database leak doesn't leak sessions.
+/// Every rotation creates a new row in the same family; reuse of a revoked token revokes the family.
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  familyId  String    @map("family_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Business {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  slug            String   @unique
+  name            String
+  /// IANA zone; working hours are interpreted in it, bookings are stored in UTC.
+  timezone        String   @default("Asia/Karachi")
+  currency        String   @default("PKR") @db.Char(3)
+  phone           String?
+  address         String?
+  autoConfirm     Boolean  @default(true) @map("auto_confirm")
+  slotStepMinutes Int      @default(15) @map("slot_step_minutes")
+  minLeadMinutes  Int      @default(60) @map("min_lead_minutes")
+  maxAdvanceDays  Int      @default(60) @map("max_advance_days")
+  plan            Plan     @default(FREE)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships Membership[]
+  staff       StaffMember[]
+  services    Service[]
+  timeOff     TimeOff[]
+
+  @@map("businesses")
+}
+
+/// Which users can access which business, and as what.
+model Membership {
+  userId     String   @map("user_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  role       Role
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([userId, businessId])
+  @@index([businessId])
+  @@map("memberships")
+}
+
+/// A person who takes appointments. May or may not have a login (userId).
+model StaffMember {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  userId      String?  @unique @map("user_id") @db.Uuid
+  displayName String   @map("display_name")
+  email       String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business     Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user         User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  services     StaffService[]
+  workingHours WorkingHours[]
+  timeOff      TimeOff[]
+
+  @@index([businessId])
+  @@map("staff_members")
+}
+
+model Service {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  businessId         String   @map("business_id") @db.Uuid
+  name               String
+  description        String?
+  durationMinutes    Int      @map("duration_minutes")
+  bufferAfterMinutes Int      @default(0) @map("buffer_after_minutes")
+  /// Integer minor units (paisa) — never floats for money.
+  priceMinor         Int      @map("price_minor")
+  /// Soft delete: future bookings will reference services, so rows are deactivated, not removed.
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff    StaffService[]
+
+  @@index([businessId])
+  @@map("services")
+}
+
+/// Which staff members can perform which services.
+model StaffService {
+  staffId   String @map("staff_id") @db.Uuid
+  serviceId String @map("service_id") @db.Uuid
+
+  staff   StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  service Service     @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([staffId, serviceId])
+  @@index([serviceId])
+  @@map("staff_services")
+}
+
+/// A recurring working interval in the business's local time. Several rows on one weekday
+/// model breaks; a weekday without rows is a day off.
+model WorkingHours {
+  id          String @id @default(uuid(7)) @db.Uuid
+  staffId     String @map("staff_id") @db.Uuid
+  /// ISO weekday: 1 = Monday … 7 = Sunday.
+  weekday     Int
+  /// Minutes after local midnight, e.g. 540 = 09:00.
+  startMinute Int    @map("start_minute")
+  endMinute   Int    @map("end_minute")
+
+  staff StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, weekday])
+  @@map("working_hours")
+}
+
+/// One-off unavailability (leave, holidays). staffId = null closes the whole business.
+model TimeOff {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  staffId    String?  @map("staff_id") @db.Uuid
+  startsAt   DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt     DateTime @map("ends_at") @db.Timestamptz(3)
+  reason     String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  business Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff    StaffMember? @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, startsAt])
+  @@map("time_off")
 }
