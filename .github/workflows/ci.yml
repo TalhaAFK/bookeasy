@@ -67,6 +67,53 @@ jobs:
       - run: pnpm --filter @bookeasy/api db:deploy
       - run: pnpm test:integration
 
+  e2e:
+    name: End-to-end tests (Playwright)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: bookeasy
+          POSTGRES_PASSWORD: bookeasy
+          POSTGRES_DB: bookeasy_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U bookeasy" --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # Production builds of both apps, as close to the deployed setup as CI allows.
+      NODE_ENV: production
+      LOG_LEVEL: warn
+      DATABASE_URL: postgresql://bookeasy:bookeasy@localhost:5432/bookeasy_e2e
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
+      API_INTERNAL_URL: http://localhost:4000
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Dev dependencies are needed for the build and Playwright even with NODE_ENV=production.
+      - run: pnpm install --frozen-lockfile --prod=false
+      - run: pnpm --filter @bookeasy/api db:deploy
+      - run: pnpm --filter @bookeasy/api db:seed
+      - run: pnpm build
+      - run: pnpm --filter @bookeasy/web exec playwright install --with-deps --only-shell chromium
+      - run: pnpm --filter @bookeasy/web test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7
+
   docker:
     name: Docker images build
     runs-on: ubuntu-latest
