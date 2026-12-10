@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm only runs dependency install scripts that are explicitly allowed.
+allowBuilds:
+  '@parcel/watcher': false # ships prebuilt binaries; its script is only a fallback
+  '@scarf/scarf': false # install-time telemetry pinger bundled with swagger-ui
+  '@prisma/engines': true # downloads the migration engine binary used by prisma migrate
+  prisma: true # version-compatibility check
+  sharp: false
+  unrs-resolver: false
