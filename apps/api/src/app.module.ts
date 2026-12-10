@@ -5,12 +5,16 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module';
+import { BusinessesModule } from './businesses/businesses.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { validateEnv, type Env } from './config/env';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
+import { ServicesModule } from './services/services.module';
+import { StaffModule } from './staff/staff.module';
+import { TimeOffModule } from './time-off/time-off.module';
 
 const MAX_REQUEST_ID_LENGTH = 128;
 
@@ -53,6 +57,10 @@ const MAX_REQUEST_ID_LENGTH = 128;
     RedisModule,
     HealthModule,
     AuthModule,
+    BusinessesModule,
+    ServicesModule,
+    StaffModule,
+    TimeOffModule,
   ],
   providers: [
     // Global guards run in this order: rate limit first (so brute force is throttled even

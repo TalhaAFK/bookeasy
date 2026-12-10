@@ -1,0 +1,84 @@
+import { ConflictException, Injectable } from '@nestjs/common';
+import type { BusinessDto, createBusinessSchema, updateBusinessSchema } from '@bookeasy/shared';
+import { isUniqueViolation } from '../common/prisma-exception.filter';
+import type { Parsed } from '../common/zod';
+import type { Business } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+
+const SLUG_TAKEN = 'This booking page address is already taken';
+
+@Injectable()
+export class BusinessesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Creates the business, makes the caller its owner and (for solo businesses) their staff
+   * profile — in one transaction, so a failure never leaves a business without an owner.
+   */
+  async create(userId: string, input: Parsed<typeof createBusinessSchema>): Promise<BusinessDto> {
+    const { ownerIsStaff, ...fields } = input;
+    try {
+      const business = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.business.create({ data: fields });
+        await tx.membership.create({
+          data: { userId, businessId: created.id, role: 'OWNER' },
+        });
+        if (ownerIsStaff) {
+          const owner = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+          await tx.staffMember.create({
+            data: {
+              businessId: created.id,
+              userId,
+              displayName: owner.name,
+              email: owner.email,
+            },
+          });
+        }
+        return created;
+      });
+      return toBusinessDto(business);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException(SLUG_TAKEN);
+      throw error;
+    }
+  }
+
+  async get(businessId: string): Promise<BusinessDto> {
+    return toBusinessDto(
+      await this.prisma.business.findUniqueOrThrow({ where: { id: businessId } }),
+    );
+  }
+
+  async update(
+    businessId: string,
+    input: Parsed<typeof updateBusinessSchema>,
+  ): Promise<BusinessDto> {
+    try {
+      const business = await this.prisma.business.update({
+        where: { id: businessId },
+        data: input,
+      });
+      return toBusinessDto(business);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException(SLUG_TAKEN);
+      throw error;
+    }
+  }
+}
+
+export function toBusinessDto(b: Business): BusinessDto {
+  return {
+    id: b.id,
+    name: b.name,
+    slug: b.slug,
+    timezone: b.timezone,
+    currency: b.currency,
+    phone: b.phone,
+    address: b.address,
+    autoConfirm: b.autoConfirm,
+    slotStepMinutes: b.slotStepMinutes,
+    minLeadMinutes: b.minLeadMinutes,
+    maxAdvanceDays: b.maxAdvanceDays,
+    plan: b.plan,
+  };
+}
