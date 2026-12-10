@@ -11,6 +11,7 @@ import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { validateEnv, type Env } from './config/env';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { PublicModule } from './public/public.module';
 import { RedisModule } from './redis/redis.module';
 import { ServicesModule } from './services/services.module';
 import { StaffModule } from './staff/staff.module';
@@ -61,6 +62,7 @@ const MAX_REQUEST_ID_LENGTH = 128;
     ServicesModule,
     StaffModule,
     TimeOffModule,
+    PublicModule,
   ],
   providers: [
     // Global guards run in this order: rate limit first (so brute force is throttled even
