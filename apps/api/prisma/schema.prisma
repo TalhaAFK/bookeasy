@@ -1,0 +1,13 @@
+// Prisma schema — the source of truth for the database.
+// Models arrive in M2; M1 only wires up the client and migrations.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  // The API compiles to CommonJS (NestJS template default), so generate CJS-compatible code.
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
