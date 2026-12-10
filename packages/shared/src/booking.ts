@@ -1,0 +1,107 @@
+import { z } from 'zod';
+import { emailSchema } from './auth.js';
+
+export const BOOKING_STATUSES = [
+  'PENDING',
+  'CONFIRMED',
+  'CANCELLED',
+  'COMPLETED',
+  'NO_SHOW',
+] as const;
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+
+/** A real calendar date as "YYYY-MM-DD" (rejects 2027-02-30). */
+export const localDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+  .refine((d) => {
+    const parsed = new Date(`${d}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(d);
+  }, 'Not a real date');
+
+/** `GET /public/b/:slug/availability` — one local date in the business's time zone. */
+export const availabilityQuerySchema = z.object({
+  serviceId: z.uuid(),
+  /** Omit for "any available staff member". */
+  staffId: z.uuid().optional(),
+  date: localDateSchema,
+});
+export type AvailabilityQuery = z.input<typeof availabilityQuerySchema>;
+
+/** Empty form fields arrive as ""; store them as absent. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .transform((v) => (v ? v : undefined));
+
+/** `POST /public/b/:slug/bookings` */
+export const createBookingSchema = z.object({
+  serviceId: z.uuid(),
+  /** Omit for "any available staff member"; the server picks the least busy one. */
+  staffId: z.uuid().optional(),
+  /** A slot start exactly as returned by availability; must carry an offset (ADR 0007). */
+  start: z.iso.datetime({ offset: true }),
+  customer: z.object({
+    name: z.string().trim().min(2, 'Enter your name').max(100),
+    email: emailSchema,
+    phone: optionalText(30),
+  }),
+  notes: optionalText(500),
+});
+export type CreateBookingInput = z.input<typeof createBookingSchema>;
+
+export interface PublicServiceDto {
+  id: string;
+  name: string;
+  description: string | null;
+  durationMinutes: number;
+  priceMinor: number;
+}
+
+export interface PublicStaffDto {
+  id: string;
+  displayName: string;
+  serviceIds: string[];
+}
+
+/** What a customer sees on the public booking page. No emails or internal settings. */
+export interface PublicBusinessDto {
+  name: string;
+  slug: string;
+  timezone: string;
+  currency: string;
+  phone: string | null;
+  address: string | null;
+  maxAdvanceDays: number;
+  /** Active services that at least one active staff member performs. */
+  services: PublicServiceDto[];
+  staff: PublicStaffDto[];
+}
+
+export interface AvailableSlotDto {
+  /** UTC ISO instant; send it back unchanged as `start` when booking. */
+  start: string;
+  staffIds: string[];
+}
+
+export interface AvailabilityDto {
+  date: string;
+  timezone: string;
+  slots: AvailableSlotDto[];
+}
+
+export interface BookingConfirmationDto {
+  id: string;
+  status: Extract<BookingStatus, 'PENDING' | 'CONFIRMED'>;
+  start: string;
+  end: string;
+  timezone: string;
+  service: { name: string; durationMinutes: number; priceMinor: number; currency: string };
+  staff: { displayName: string };
+  customer: { name: string; email: string };
+  /** Secret for the customer's manage/cancel link (M5). Shown once; only its hash is stored. */
+  manageToken: string;
+}
