@@ -18,6 +18,8 @@ FROM base AS build
 COPY --from=prune /app/out/json/ .
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 COPY --from=prune /app/out/full/ .
+# turbo prune copies only packages and root manifests; packages extend this shared config.
+COPY --from=prune /app/tsconfig.base.json ./
 RUN pnpm turbo run build --filter=@bookeasy/api
 RUN pnpm --filter=@bookeasy/api deploy --prod --legacy /prod/api
 

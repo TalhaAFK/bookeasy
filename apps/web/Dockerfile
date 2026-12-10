@@ -14,6 +14,8 @@ FROM base AS build
 COPY --from=prune /app/out/json/ .
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 COPY --from=prune /app/out/full/ .
+# turbo prune copies only packages and root manifests; packages extend this shared config.
+COPY --from=prune /app/tsconfig.base.json ./
 # Rewrites are resolved at build time, so the API address must be known here.
 ARG API_INTERNAL_URL=http://localhost:4000
 ENV API_INTERNAL_URL=$API_INTERNAL_URL
