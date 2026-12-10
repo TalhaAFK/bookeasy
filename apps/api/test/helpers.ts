@@ -1,0 +1,58 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import TestAgent from 'supertest/lib/agent';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.setup';
+
+export const API = '/api/v1';
+
+export async function createTestApp(): Promise<NestExpressApplication> {
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const app = moduleRef.createNestApplication<NestExpressApplication>();
+  configureApp(app);
+  await app.init();
+  return app;
+}
+
+/**
+ * A cookie-keeping HTTP client with its own client IP, like a separate browser. Tests use
+ * unique emails and slugs instead of truncating tables, so they never wipe a dev database.
+ */
+export function newClient(app: NestExpressApplication): TestAgent {
+  const ip = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
+  return request.agent(app.getHttpServer()).set('X-Forwarded-For', ip);
+}
+
+export const unique = (prefix: string) => `${prefix}-${randomUUID().slice(0, 8)}`;
+
+export interface TestUser {
+  client: TestAgent;
+  token: string;
+  email: string;
+  password: string;
+}
+
+export async function registerUser(
+  app: NestExpressApplication,
+  name = 'Test Owner',
+): Promise<TestUser> {
+  const client = newClient(app);
+  const email = `${unique('user')}@example.com`;
+  const password = 'correct-horse-battery';
+  const res = await client.post(`${API}/auth/register`).send({ name, email, password }).expect(201);
+  return { client, token: (res.body as { accessToken: string }).accessToken, email, password };
+}
+
+export async function createBusiness(
+  user: TestUser,
+  overrides: Record<string, unknown> = {},
+): Promise<{ id: string; slug: string }> {
+  const res = await user.client
+    .post(`${API}/businesses`)
+    .auth(user.token, { type: 'bearer' })
+    .send({ name: 'Test Salon', slug: unique('salon'), ...overrides })
+    .expect(201);
+  return res.body as { id: string; slug: string };
+}
