@@ -1,0 +1,62 @@
+# Local development stack.
+#   Everything:            docker compose up --build        → web :3000, api :4000
+#   Only infrastructure:   docker compose up -d db redis mailpit   (then `pnpm dev` on the host)
+name: bookeasy
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bookeasy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bookeasy}
+      POSTGRES_DB: ${POSTGRES_DB:-bookeasy}
+    ports: ['5432:5432']
+    volumes: ['pgdata:/var/lib/postgresql']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    ports: ['6379:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Catches all outgoing email in development: UI at http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ['8025:8025', '1025:1025']
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      LOG_LEVEL: info
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bookeasy}:${POSTGRES_PASSWORD:-bookeasy}@db:5432/${POSTGRES_DB:-bookeasy}
+      REDIS_URL: redis://redis:6379
+      WEB_ORIGIN: http://localhost:3000
+    ports: ['4000:4000']
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Next.js bakes rewrite destinations in at build time; inside compose the API is "api".
+        API_INTERNAL_URL: http://api:4000
+    ports: ['3000:3000']
+    depends_on: [api]
+
+volumes:
+  pgdata:
