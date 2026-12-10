@@ -4,6 +4,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import type { HealthResponse } from '@bookeasy/shared';
 import type { Response } from 'express';
 import { Redis } from 'ioredis';
+import { Public } from '../auth/auth.decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS } from '../redis/redis.module';
 
@@ -15,6 +16,7 @@ const CHECK_TIMEOUT_MS = 2000;
  * Readiness: "can it serve traffic?" — pings Postgres and Redis.
  */
 @ApiTags('health')
+@Public()
 @SkipThrottle()
 @Controller('health')
 export class HealthController {

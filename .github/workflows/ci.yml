@@ -54,6 +54,8 @@ jobs:
       LOG_LEVEL: silent
       DATABASE_URL: postgresql://bookeasy:bookeasy@localhost:5432/bookeasy_test
       REDIS_URL: redis://localhost:6379
+      # Throwaway value for the CI test database only; not a real secret.
+      JWT_ACCESS_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4

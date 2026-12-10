@@ -15,6 +15,14 @@ export const envSchema = z.object({
   WEB_ORIGIN: z.url().default('http://localhost:3000'),
   /** Number of reverse proxies in front of the API, so req.ip is the real client IP. */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
+  /** HMAC secret for access tokens. Generate with: openssl rand -base64 48 */
+  JWT_ACCESS_SECRET: z.string().min(32, 'Use at least 32 characters'),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(15 * 60),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
 });
 
 export type Env = z.infer<typeof envSchema>;
