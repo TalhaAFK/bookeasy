@@ -38,10 +38,11 @@ pnpm dev
 pnpm --filter @bookeasy/api db:seed
 ```
 
-**Start over at any time:** `./run.sh` stops the running app, wipes the local database and
-re-creates it from the migrations, reloads the demo data, empties Redis and the Mailpit inbox,
-then starts web + API. Use `./run.sh --no-start` to reset without starting. It only touches
-your local Docker database, never your code.
+**One command to (re)start everything:** `./run.sh` stops any running app servers, starts
+Postgres/Redis/Mailpit, applies new migrations (your data is kept), loads the demo data if the
+database is empty, and starts web + API. **`./run.sh --reset`** starts over instead: it wipes the
+local database, reloads the demo data and empties Redis and the Mailpit inbox. Neither touches
+your code.
 
 Demo logins (public on purpose, for local use and the live demo). The owner runs two businesses,
 "Glow Salon & Spa" and "Fade & Co Barbers"; switch between them in the dashboard menu:

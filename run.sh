@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 #
-# Resets BookEasy to its initial state and starts it.
+# Starts BookEasy locally, keeping all your data.
 #
-#   ./run.sh            reset everything, then start web + API (Ctrl+C to stop)
-#   ./run.sh --no-start reset everything, don't start the apps
+#   ./run.sh          (re)start web + API with your existing data (Ctrl+C to stop)
+#   ./run.sh --reset  wipe the local database, reload the demo data, then start
 #
-# "Reset" means: stop running app servers, start Postgres/Redis/Mailpit, wipe the development
-# database and re-create it from the migrations, load the demo data, empty Redis and the
-# Mailpit inbox. Your code and git history are never touched.
+# A normal run stops any running app servers, starts Postgres/Redis/Mailpit, applies new
+# migrations (if the code has any; existing data is kept) and starts web + API. The demo data
+# is loaded only if the database is empty. Your code and git history are never touched.
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-START=true
-[[ "${1:-}" == "--no-start" ]] && START=false
+RESET=false
+[[ "${1:-}" == "--reset" ]] && RESET=true
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$1"; }
 
@@ -45,19 +45,25 @@ docker compose up -d --wait db redis mailpit
 step "Installing dependencies (quick if nothing changed)"
 pnpm install --frozen-lockfile
 
-step "Wiping the development database and re-applying all migrations"
-pnpm --filter @bookeasy/api exec prisma migrate reset --force
-
-step "Loading the demo data"
-pnpm --filter @bookeasy/api db:seed
-
-step "Emptying Redis and the Mailpit inbox"
-docker compose exec -T redis redis-cli FLUSHALL >/dev/null
-curl -fsS -X DELETE http://localhost:8025/api/v1/messages >/dev/null || echo "  (Mailpit inbox not reachable; skipped)"
+if $RESET; then
+  step "Wiping the development database and re-applying all migrations"
+  pnpm --filter @bookeasy/api exec prisma migrate reset --force
+  step "Loading the demo data"
+  pnpm --filter @bookeasy/api db:seed
+  step "Emptying Redis and the Mailpit inbox"
+  docker compose exec -T redis redis-cli FLUSHALL >/dev/null
+  curl -fsS -X DELETE http://localhost:8025/api/v1/messages >/dev/null || echo "  (Mailpit inbox not reachable; skipped)"
+else
+  step "Applying new database migrations, if any (your data is kept)"
+  pnpm --filter @bookeasy/api db:deploy
+  businesses=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from businesses"' | tr -d '[:space:]')
+  if [[ "$businesses" == "0" ]]; then
+    step "The database is empty: loading the demo data"
+    pnpm --filter @bookeasy/api db:seed
+  fi
+fi
 
 cat <<'EOF'
-
-BookEasy is back to its initial state.
 
   Owner login   demo@bookeasy.app  / demo-password  (Glow Salon & Spa + Fade & Co Barbers)
   Staff login   hamza@bookeasy.app / demo-password
@@ -67,10 +73,8 @@ BookEasy is back to its initial state.
   API docs      http://localhost:4000/api/docs
   Email inbox   http://localhost:8025
 
-If you were logged in, log in again: the reset signed everyone out.
+Start over with fresh demo data at any time: ./run.sh --reset
 EOF
 
-if $START; then
-  step "Starting web + API in watch mode (Ctrl+C to stop)"
-  exec pnpm dev
-fi
+step "Starting web + API in watch mode (Ctrl+C to stop)"
+exec pnpm dev
