@@ -16,10 +16,10 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import type { z } from 'zod';
 import { Field } from '@/components/field';
+import { DayStrip, TimeGrid, daysFrom } from '@/components/slot-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { api, ApiError } from '@/lib/api';
 import { showServerError } from '@/lib/forms';
@@ -55,11 +55,10 @@ export function BookingWidget({ business, today }: Props) {
   const staffForService = business.staff.filter(
     (s) => serviceId && s.serviceIds.includes(serviceId),
   );
-  const days = useMemo(() => {
-    const first = DateTime.fromISO(today, { zone });
-    const count = Math.min(DAYS_SHOWN, business.maxAdvanceDays + 1);
-    return Array.from({ length: count }, (_, i) => first.plus({ days: i }));
-  }, [today, zone, business.maxAdvanceDays]);
+  const days = useMemo(
+    () => daysFrom(today, zone, Math.min(DAYS_SHOWN, business.maxAdvanceDays + 1)),
+    [today, zone, business.maxAdvanceDays],
+  );
 
   const availability = useQuery({
     queryKey: ['public', business.slug, 'availability', serviceId, staffId, date],
@@ -164,63 +163,22 @@ export function BookingWidget({ business, today }: Props) {
 
       {service && (
         <Step title="Pick a time" description={`Times are in ${zone.replace('_', ' ')} time.`}>
-          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2" role="group" aria-label="Day">
-            {days.map((d) => {
-              const iso = d.toISODate()!;
-              return (
-                <button
-                  key={iso}
-                  type="button"
-                  aria-pressed={iso === date}
-                  aria-label={d.toFormat('ccc d LLL')}
-                  onClick={() => {
-                    setDate(iso);
-                    setStart(null);
-                  }}
-                  className={cn(
-                    'flex w-14 shrink-0 flex-col items-center rounded-lg border py-2 text-sm transition-colors',
-                    iso === date
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-background hover:bg-muted',
-                  )}
-                >
-                  <span className="text-xs opacity-80">{d.toFormat('ccc')}</span>
-                  <span className="text-base font-semibold">{d.toFormat('d')}</span>
-                  <span className="text-xs opacity-80">{d.toFormat('LLL')}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {availability.isPending ? (
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-busy="true">
-              {Array.from({ length: 8 }, (_, i) => (
-                <Skeleton key={i} className="h-9" />
-              ))}
-            </div>
-          ) : availability.isError ? (
-            <p className="text-destructive text-sm">
-              Couldn&apos;t load times. Check your connection and try again.
-            </p>
-          ) : slots.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              No free times on this day. Please try another day.
-            </p>
-          ) : (
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" role="group" aria-label="Time">
-              {slots.map((slot) => (
-                <Button
-                  key={slot.start}
-                  type="button"
-                  variant={slot.start === start ? 'default' : 'outline'}
-                  aria-pressed={slot.start === start}
-                  onClick={() => setStart(slot.start)}
-                >
-                  {DateTime.fromISO(slot.start, { zone }).toFormat('h:mm a')}
-                </Button>
-              ))}
-            </div>
-          )}
+          <DayStrip
+            days={days}
+            value={date}
+            onChange={(iso) => {
+              setDate(iso);
+              setStart(null);
+            }}
+          />
+          <TimeGrid
+            slots={slots}
+            zone={zone}
+            value={start}
+            onChange={setStart}
+            isPending={availability.isPending}
+            isError={availability.isError}
+          />
         </Step>
       )}
 
