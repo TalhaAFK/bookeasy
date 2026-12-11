@@ -3,9 +3,11 @@
  * Idempotent — it deletes the demo business and demo users first, so re-running resets them.
  * The demo credentials are deliberately public (they're printed in the README).
  */
+import { createHash, randomBytes } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { argon2id, hash } from 'argon2';
 import { config } from 'dotenv';
+import { DateTime } from 'luxon';
 import { PrismaClient } from '../src/generated/prisma/client';
 
 config({ path: '../../.env', quiet: true });
@@ -34,6 +36,16 @@ const SALON_WEEK = [
   { weekday: 5, start: '10:00', end: '12:30' },
   { weekday: 5, start: '14:30', end: '20:00' },
 ];
+
+const ZONE = 'Asia/Karachi';
+const today = () => DateTime.now().setZone(ZONE).startOf('day');
+
+/** The first day at least `daysAhead` from today that isn't Sunday (the salon's day off). */
+function nextOpenDay(daysAhead: number): DateTime {
+  let day = today().plus({ days: daysAhead });
+  if (day.weekday === 7) day = day.plus({ days: 1 });
+  return day;
+}
 
 async function main(): Promise<void> {
   await prisma.$transaction(async (tx) => {
@@ -108,8 +120,13 @@ async function main(): Promise<void> {
           },
         },
       });
-    await staffMember('Ayesha', [colour.id, facial.id, blowDry.id], owner.id, owner.email);
-    await staffMember('Hamza', [haircut.id, beard.id], staffUser.id, staffUser.email);
+    const ayesha = await staffMember(
+      'Ayesha',
+      [colour.id, facial.id, blowDry.id],
+      owner.id,
+      owner.email,
+    );
+    const hamza = await staffMember('Hamza', [haircut.id, beard.id], staffUser.id, staffUser.email);
     const zara = await staffMember('Zara', [haircut.id, facial.id, blowDry.id]);
 
     // Zara is on leave for two days starting a week from now (whole days, Karachi time).
@@ -126,6 +143,42 @@ async function main(): Promise<void> {
         reason: 'Annual leave',
       },
     });
+
+    // A few upcoming appointments so the booking page shows some times as taken.
+    const day1 = nextOpenDay(1);
+    const day2 = nextOpenDay(day1.diff(today(), 'days').days + 1);
+    const bookings = [
+      { staff: hamza, service: haircut, at: day1.set({ hour: 11 }), who: 'Fatima Noor' },
+      { staff: zara, service: facial, at: day1.set({ hour: 15 }), who: 'Usman Tariq' },
+      {
+        staff: ayesha,
+        service: colour,
+        at: day2.set({ hour: 12 }),
+        who: 'Hira Shah',
+        status: 'PENDING' as const,
+      },
+    ];
+    for (const b of bookings) {
+      const email = `${b.who.split(' ')[0]!.toLowerCase()}@example.com`;
+      const customer = await tx.customer.create({
+        data: { businessId: business.id, name: b.who, email },
+      });
+      const startAt = b.at.toJSDate();
+      const endAt = b.at.plus({ minutes: b.service.durationMinutes }).toJSDate();
+      await tx.booking.create({
+        data: {
+          businessId: business.id,
+          staffId: b.staff.id,
+          serviceId: b.service.id,
+          customerId: customer.id,
+          startAt,
+          endAt,
+          blockedUntil: new Date(endAt.getTime() + b.service.bufferAfterMinutes * 60_000),
+          status: b.status ?? 'CONFIRMED',
+          manageTokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
+        },
+      });
+    }
   });
 
   console.log(`Seeded "${DEMO.slug}".`);

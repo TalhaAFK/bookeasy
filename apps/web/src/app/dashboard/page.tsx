@@ -1,10 +1,11 @@
 'use client';
 
-import { CheckCircle2, Circle } from 'lucide-react';
+import { CheckCircle2, Circle, Copy, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useQueries } from '@tanstack/react-query';
 import type { WorkingInterval } from '@bookeasy/shared';
-import { Badge } from '@/components/ui/badge';
+import { toast } from 'sonner';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
@@ -102,15 +103,35 @@ export default function OverviewPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              Your booking page <Badge variant="secondary">Next milestone</Badge>
-            </CardTitle>
+            <CardTitle>Your booking page</CardTitle>
             <CardDescription>
-              Customers will book at this address. The public page arrives with the slot engine.
+              Share this link with customers — on WhatsApp, Instagram or your shop window.
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-2 text-sm">
-            <code className="bg-muted w-fit rounded px-2 py-1">bookeasy.app/b/{business.slug}</code>
+          <CardContent className="grid gap-3 text-sm">
+            <code className="bg-muted w-fit rounded px-2 py-1">/b/{business.slug}</code>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href={`/b/${business.slug}`}
+                target="_blank"
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                <ExternalLink aria-hidden /> Open booking page
+              </Link>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const url = `${window.location.origin}/b/${business.slug}`;
+                  void navigator.clipboard.writeText(url).then(
+                    () => toast.success('Link copied'),
+                    () => toast.error(`Couldn't copy. The link is ${url}`),
+                  );
+                }}
+              >
+                <Copy aria-hidden /> Copy link
+              </Button>
+            </div>
             {details && (
               <p className="text-muted-foreground">
                 {details.plan === 'PRO' ? 'Pro plan' : 'Free plan'} · {details.timezone} ·{' '}

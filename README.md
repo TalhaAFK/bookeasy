@@ -45,8 +45,9 @@ Demo logins (public on purpose, for local use and the live demo) — business "G
 | Owner | `demo@bookeasy.app`  | `demo-password` |
 | Staff | `hamza@bookeasy.app` | `demo-password` |
 
-Useful URLs: API docs <http://localhost:4000/api/docs> · health <http://localhost:4000/health/ready>
-· email inbox (Mailpit) <http://localhost:8025>
+Useful URLs: demo booking page <http://localhost:3000/b/glow-salon> · API docs
+<http://localhost:4000/api/docs> · health <http://localhost:4000/health/ready> · email inbox (Mailpit)
+<http://localhost:8025>
 
 ## Scripts
 
@@ -67,7 +68,9 @@ Useful URLs: API docs <http://localhost:4000/api/docs> · health <http://localho
 `apps/api/prisma/schema.prisma` is the source of truth. Every business-owned row carries a
 `businessId` (row-level multi-tenancy, [ADR 0006](docs/adr/0006-row-level-multi-tenancy.md)).
 Working hours are local minutes in the business's timezone; instants are UTC `timestamptz`
-([ADR 0007](docs/adr/0007-schedule-in-local-time-bookings-in-utc.md)).
+([ADR 0007](docs/adr/0007-schedule-in-local-time-bookings-in-utc.md)). A Postgres exclusion
+constraint makes overlapping bookings for one staff member impossible
+([ADR 0008](docs/adr/0008-exclusion-constraint-and-pure-slot-engine.md)).
 
 ```mermaid
 erDiagram
@@ -82,6 +85,10 @@ erDiagram
   StaffMember ||--o{ WorkingHours : works
   Business ||--o{ TimeOff : "closed (staffId null)"
   StaffMember |o--o{ TimeOff : "on leave"
+  Business ||--o{ Customer : "has"
+  Customer ||--o{ Booking : makes
+  StaffMember ||--o{ Booking : "works"
+  Service ||--o{ Booking : "booked as"
 
   User {
     uuid id PK
@@ -140,7 +147,23 @@ erDiagram
     timestamptz startsAt
     timestamptz endsAt
   }
+  Customer {
+    uuid id PK
+    uuid businessId FK
+    string email "unique per business"
+  }
+  Booking {
+    uuid id PK
+    uuid staffId FK
+    uuid serviceId FK
+    uuid customerId FK
+    timestamptz startAt
+    timestamptz endAt
+    timestamptz blockedUntil "endAt + buffer; no overlap per staff"
+    enum status "PENDING | CONFIRMED | CANCELLED | ..."
+    string manageTokenHash UK "SHA-256, never the token"
+  }
 ```
 
-Bookings, customers, subscriptions and usage counters arrive in later milestones (see the
-[plan](docs/plan.md#database-schema)).
+Subscriptions, usage counters, Stripe events and assistant sessions arrive in later milestones
+(see the [plan](docs/plan.md#database-schema)).
