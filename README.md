@@ -38,7 +38,8 @@ pnpm dev
 pnpm --filter @bookeasy/api db:seed
 ```
 
-Demo logins (public on purpose, for local use and the live demo) — business "Glow Salon & Spa":
+Demo logins (public on purpose, for local use and the live demo). The owner runs two businesses,
+"Glow Salon & Spa" and "Fade & Co Barbers"; switch between them in the dashboard menu:
 
 | Role  | Email                | Password        |
 | ----- | -------------------- | --------------- |
@@ -81,6 +82,10 @@ rules as the public page, without the minimum notice, and an email is optional. 
 only) shows bookings per week, the no-show rate and a revenue estimate for the last 8 weeks, with
 the definitions on the page. Staff logins see only their own bookings.
 
+One login can run several businesses: **Add a business** in the menu creates another one with its
+own booking page, services, staff and bookings, and the menu's business picker switches between
+them. Roles are per business, so someone can be staff in one and owner of another.
+
 ## Data model
 
 `apps/api/prisma/schema.prisma` is the source of truth. Every business-owned row carries a
@@ -97,7 +102,7 @@ erDiagram
   User ||--o{ RefreshToken : "has sessions"
   User ||--o{ Membership : "belongs to"
   Business ||--o{ Membership : "has members"
-  User |o--o| StaffMember : "may log in as"
+  User |o--o{ StaffMember : "may log in as (one per business)"
   Business ||--o{ StaffMember : employs
   Business ||--o{ Service : offers
   StaffMember ||--o{ StaffService : performs
@@ -138,7 +143,7 @@ erDiagram
   StaffMember {
     uuid id PK
     uuid businessId FK
-    uuid userId FK, UK "null = no login"
+    uuid userId FK "null = no login; one profile per business"
     bool isActive
   }
   Service {
