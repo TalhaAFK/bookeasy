@@ -4,12 +4,14 @@ Approved 2026-12-10. This is the living plan; decisions that change get an ADR i
 
 ## Where we are (updated 2026-12-11)
 
-- **Done and merged:** M1 foundation, M2 auth + catalogue, M3 slot engine + public booking page.
-- **In review:** M4 owner dashboard (`feat/m4-dashboard`): booking management, manual
-  bookings, rescheduling, weekly stats; plus faster CI checks.
+- **Done and merged:** M1 foundation, M2 auth + catalogue, M3 slot engine + public booking page,
+  M4 owner dashboard (booking management, manual bookings, rescheduling, weekly stats).
+- **In review:** several businesses per login (`feat/multi-business`): a business switcher and
+  "Add a business" in the dashboard.
 - **Next:** M5 email confirmations and 24-hour reminders (BullMQ).
 - Try it: `pnpm --filter @bookeasy/api db:seed`, then log in as `demo@bookeasy.app` /
-  `demo-password`. The seed includes 8 weeks of booking history, so the stats have data.
+  `demo-password`. The seed includes 8 weeks of booking history, so the stats have data, and
+  the demo owner runs two businesses (Glow Salon & Spa and Fade & Co Barbers).
 
 ## Product decisions (MVP)
 
@@ -20,6 +22,7 @@ Approved 2026-12-10. This is the living plan; decisions that change get an ADR i
 | AI model             | Configurable via env. Default Claude Opus 5.5; the eval script also measures Claude Haiku 5.5, and the final choice is made on measured accuracy and cost.    |
 | Booking confirmation | Per-business `autoConfirm` setting, default on. PENDING bookings still block the slot.                                                                        |
 | Staff accounts       | Owner creates a staff login with a temporary password; invite email after M5.                                                                                 |
+| Several businesses   | One login can own or work in several businesses, with a role per business; the dashboard switches between them.                                               |
 | "Any staff"          | Supported; assigns the least-busy free staff member.                                                                                                          |
 | Free plan over limit | Public/assistant bookings refused with a friendly message, owner notified; manual dashboard bookings never blocked.                                           |
 | Language             | English UI; assistant understands Roman Urdu and replies in the customer's language.                                                                          |
@@ -95,16 +98,16 @@ Still to come: Subscription, UsageCounter, StripeEvent (M6), AssistantSession (M
 
 ## Milestones
 
-| M   | Branch                  | Scope                                                                                                                                                                           | Status                                                           |
-| --- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| M1  | `feat/m1-foundation`    | Monorepo, TS, ESLint/Prettier, commit hooks, Docker Compose, Nest skeleton (env validation, logging, helmet, CORS, health, Swagger), Next.js + shadcn skeleton, Prisma init, CI | ✅ Merged ([#1](https://github.com/TalhaAFK/bookeasy/pull/1))    |
-| M2  | `feat/m2-auth-crud`     | Schema + migrations, auth, roles, CRUD for business/services/staff/hours/time off, seed, dashboard pages, integration tests                                                     | ✅ Merged ([#2](https://github.com/TalhaAFK/bookeasy/pull/2))    |
-| M3  | `feat/m3-slots-booking` | Slot engine (tests first), exclusion constraint, booking endpoint, public booking page, race test, Playwright E2E                                                               | ✅ Merged ([#3](https://github.com/TalhaAFK/bookeasy/pull/3))    |
-| M4  | `feat/m4-dashboard`     | Bookings management, manual bookings, stats + charts, mobile layout                                                                                                             | 🔍 In review ([#4](https://github.com/TalhaAFK/bookeasy/pull/4)) |
-| M5  | `feat/m5-notifications` | BullMQ, confirmation/cancel emails, 24h reminders, sweeper, cancel link                                                                                                         | Not started                                                      |
-| M6  | `feat/m6-billing`       | Stripe Checkout/Portal, webhooks, plan limits, upgrade UI                                                                                                                       | Not started                                                      |
-| M7  | `feat/m7-assistant`     | AI booking assistant with guardrails + 20-case evaluation script                                                                                                                | Not started                                                      |
-| M8  | `feat/m8-deploy`        | Deployment, demo data, error tracking, README, ADRs, CV bullets                                                                                                                 | Not started                                                      |
+| M   | Branch                  | Scope                                                                                                                                                                           | Status                                                        |
+| --- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| M1  | `feat/m1-foundation`    | Monorepo, TS, ESLint/Prettier, commit hooks, Docker Compose, Nest skeleton (env validation, logging, helmet, CORS, health, Swagger), Next.js + shadcn skeleton, Prisma init, CI | ✅ Merged ([#1](https://github.com/TalhaAFK/bookeasy/pull/1)) |
+| M2  | `feat/m2-auth-crud`     | Schema + migrations, auth, roles, CRUD for business/services/staff/hours/time off, seed, dashboard pages, integration tests                                                     | ✅ Merged ([#2](https://github.com/TalhaAFK/bookeasy/pull/2)) |
+| M3  | `feat/m3-slots-booking` | Slot engine (tests first), exclusion constraint, booking endpoint, public booking page, race test, Playwright E2E                                                               | ✅ Merged ([#3](https://github.com/TalhaAFK/bookeasy/pull/3)) |
+| M4  | `feat/m4-dashboard`     | Bookings management, manual bookings, stats + charts, mobile layout                                                                                                             | ✅ Merged ([#4](https://github.com/TalhaAFK/bookeasy/pull/4)) |
+| M5  | `feat/m5-notifications` | BullMQ, confirmation/cancel emails, 24h reminders, sweeper, cancel link                                                                                                         | Not started                                                   |
+| M6  | `feat/m6-billing`       | Stripe Checkout/Portal, webhooks, plan limits, upgrade UI                                                                                                                       | Not started                                                   |
+| M7  | `feat/m7-assistant`     | AI booking assistant with guardrails + 20-case evaluation script                                                                                                                | Not started                                                   |
+| M8  | `feat/m8-deploy`        | Deployment, demo data, error tracking, README, ADRs, CV bullets                                                                                                                 | Not started                                                   |
 
 ## CI
 

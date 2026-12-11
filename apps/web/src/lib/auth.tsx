@@ -14,10 +14,17 @@ import { api, refreshAccessToken, setAccessToken, setSessionExpiredHandler } fro
 type AuthState =
   { status: 'loading' } | { status: 'anonymous' } | { status: 'authenticated'; me: MeResponse };
 
+/** Remembers the chosen business per browser, so a reload opens the same one. */
+const SELECTED_BUSINESS_KEY = 'bookeasy.business';
+
 interface AuthContextValue {
   state: AuthState;
-  /** The business the dashboard works on. One per user in the MVP: the first membership. */
+  /**
+   * The business the dashboard works on: the one chosen in the switcher, or the user's first
+   * business (oldest membership) if none was chosen or it's no longer theirs.
+   */
   membership: MembershipSummary | null;
+  selectBusiness(businessId: string): void;
   login(input: LoginInput): Promise<void>;
   register(input: RegisterInput): Promise<void>;
   logout(): Promise<void>;
@@ -29,6 +36,14 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<AuthState>({ status: 'loading' });
+  const [selectedId, setSelectedId] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : localStorage.getItem(SELECTED_BUSINESS_KEY),
+  );
+
+  const selectBusiness = useCallback((businessId: string) => {
+    localStorage.setItem(SELECTED_BUSINESS_KEY, businessId);
+    setSelectedId(businessId);
+  }, []);
 
   const reloadMe = useCallback(async () => {
     const me = await api<MeResponse>('/auth/me');
@@ -77,7 +92,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       state,
-      membership: state.status === 'authenticated' ? (state.me.memberships[0] ?? null) : null,
+      membership:
+        state.status === 'authenticated'
+          ? (state.me.memberships.find((m) => m.business.id === selectedId) ??
+            state.me.memberships[0] ??
+            null)
+          : null,
+      selectBusiness,
       login: (input) => startSession('/auth/login', input),
       register: (input) => startSession('/auth/register', input),
       logout: async () => {
@@ -86,7 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       reloadMe,
     }),
-    [state, startSession, signOutLocally, reloadMe],
+    [state, selectedId, selectBusiness, startSession, signOutLocally, reloadMe],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;

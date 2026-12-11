@@ -25,4 +25,8 @@ schema) per tenant, Postgres row-level security, or a `business_id` column check
 - Isolation depends on every query including `business_id`. Integration tests attack it
   directly (cross-tenant reads, writes and foreign ids). Postgres row-level security would
   add a second layer and is listed under "what I'd do next".
-- In the MVP a user belongs to one business; the schema already allows several.
+- A user can belong to several businesses with a different role in each (for example, the
+  owner of two shops, or a stylist who also runs their own). The role is checked per business
+  on every request, and the dashboard has a business switcher. _(Updated 2026-12-11: at first
+  the dashboard opened only the first business, and a staff profile was unique per user, which
+  blocked an owner who takes appointments from creating a second business.)_
