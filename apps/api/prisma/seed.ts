@@ -40,11 +40,116 @@ const SALON_WEEK = [
 const ZONE = 'Asia/Karachi';
 const today = () => DateTime.now().setZone(ZONE).startOf('day');
 
-/** The first day at least `daysAhead` from today that isn't Sunday (the salon's day off). */
-function nextOpenDay(daysAhead: number): DateTime {
-  let day = today().plus({ days: daysAhead });
-  if (day.weekday === 7) day = day.plus({ days: 1 });
-  return day;
+const CUSTOMERS = [
+  'Fatima Noor',
+  'Usman Tariq',
+  'Hira Shah',
+  'Bilal Ahmed',
+  'Sana Malik',
+  'Ali Raza',
+  'Mehwish Iqbal',
+  'Omar Farooq',
+  'Ayesha Siddiqui',
+  'Kamran Javed',
+  'Nida Hussain',
+  'Saad Qureshi',
+];
+
+/** A small seeded random generator, so every reset produces the same demo history. */
+function random(seed: number): () => number {
+  return () => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+    return seed / 2 ** 31;
+  };
+}
+
+type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
+interface SeedService {
+  id: string;
+  durationMinutes: number;
+  bufferAfterMinutes: number;
+  priceMinor: number;
+}
+
+/**
+ * Eight weeks of history and the next ten days, so the dashboard and stats have something to
+ * show. Appointments start two hours apart (longest service + buffer is 105 minutes), so no two
+ * overlap for the same stylist, and about half the near-future times stay free to book.
+ */
+async function seedBookings(
+  tx: Tx,
+  businessId: string,
+  team: { staff: { id: string }; services: SeedService[] }[],
+): Promise<void> {
+  const rand = random(42);
+  const pick = <T>(items: T[]): T => items[Math.floor(rand() * items.length)]!;
+  const now = DateTime.now();
+
+  const customers = [];
+  for (const name of CUSTOMERS) {
+    const first = name.split(' ')[0]!.toLowerCase();
+    customers.push(
+      await tx.customer.create({
+        data: {
+          businessId,
+          name,
+          email: `${first}@example.com`,
+          phone: `+92 300 ${String(1_000_000 + customers.length * 7919).slice(0, 7)}`,
+        },
+      }),
+    );
+  }
+  // Someone who booked by phone and gave no email.
+  customers.push(
+    await tx.customer.create({
+      data: { businessId, name: 'Rashid Mehmood', phone: '+92 321 5550000' },
+    }),
+  );
+
+  for (let offset = -56; offset <= 10; offset++) {
+    const day = today().plus({ days: offset });
+    if (day.weekday === 7) continue; // closed on Sundays
+    // Friday's midday slot falls in the Jumu'ah break.
+    const hours = day.weekday === 5 ? [10, 15, 17] : [10, 12, 15, 17];
+    for (const { staff, services } of team) {
+      for (const hour of hours) {
+        // Busier in the past (that's what the stats show), quieter ahead (room to book).
+        if (rand() > (offset < 0 ? 0.6 : 0.35)) continue;
+        const service = pick(services);
+        const start = day.set({ hour });
+        const end = start.plus({ minutes: service.durationMinutes });
+        const status = statusFor(start < now, rand());
+        await tx.booking.create({
+          data: {
+            businessId,
+            staffId: staff.id,
+            serviceId: service.id,
+            customerId: pick(customers).id,
+            startAt: start.toJSDate(),
+            endAt: end.toJSDate(),
+            blockedUntil: end.plus({ minutes: service.bufferAfterMinutes }).toJSDate(),
+            status,
+            cancelledAt: status === 'CANCELLED' ? start.minus({ days: 1 }).toJSDate() : null,
+            source: rand() < 0.25 ? 'DASHBOARD' : 'WEB',
+            priceMinor: service.priceMinor,
+            manageTokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
+          },
+        });
+      }
+    }
+  }
+}
+
+function statusFor(past: boolean, r: number) {
+  if (past) {
+    if (r < 0.08) return 'NO_SHOW' as const;
+    if (r < 0.18) return 'CANCELLED' as const;
+    if (r < 0.22) return 'CONFIRMED' as const; // outcome not recorded yet
+    return 'COMPLETED' as const;
+  }
+  if (r < 0.15) return 'PENDING' as const;
+  if (r < 0.2) return 'CANCELLED' as const;
+  return 'CONFIRMED' as const;
 }
 
 async function main(): Promise<void> {
@@ -144,41 +249,11 @@ async function main(): Promise<void> {
       },
     });
 
-    // A few upcoming appointments so the booking page shows some times as taken.
-    const day1 = nextOpenDay(1);
-    const day2 = nextOpenDay(day1.diff(today(), 'days').days + 1);
-    const bookings = [
-      { staff: hamza, service: haircut, at: day1.set({ hour: 11 }), who: 'Fatima Noor' },
-      { staff: zara, service: facial, at: day1.set({ hour: 15 }), who: 'Usman Tariq' },
-      {
-        staff: ayesha,
-        service: colour,
-        at: day2.set({ hour: 12 }),
-        who: 'Hira Shah',
-        status: 'PENDING' as const,
-      },
-    ];
-    for (const b of bookings) {
-      const email = `${b.who.split(' ')[0]!.toLowerCase()}@example.com`;
-      const customer = await tx.customer.create({
-        data: { businessId: business.id, name: b.who, email },
-      });
-      const startAt = b.at.toJSDate();
-      const endAt = b.at.plus({ minutes: b.service.durationMinutes }).toJSDate();
-      await tx.booking.create({
-        data: {
-          businessId: business.id,
-          staffId: b.staff.id,
-          serviceId: b.service.id,
-          customerId: customer.id,
-          startAt,
-          endAt,
-          blockedUntil: new Date(endAt.getTime() + b.service.bufferAfterMinutes * 60_000),
-          status: b.status ?? 'CONFIRMED',
-          manageTokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
-        },
-      });
-    }
+    await seedBookings(tx, business.id, [
+      { staff: ayesha, services: [colour, facial, blowDry] },
+      { staff: hamza, services: [haircut, beard] },
+      { staff: zara, services: [haircut, facial, blowDry] },
+    ]);
   });
 
   console.log(`Seeded "${DEMO.slug}".`);
