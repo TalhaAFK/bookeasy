@@ -51,17 +51,26 @@ Useful URLs: demo booking page <http://localhost:3000/b/glow-salon> · API docs
 
 ## Scripts
 
-| Command                                  | What it does                                                                    |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `pnpm dev`                               | Run web + API in watch mode                                                     |
-| `pnpm build`                             | Build every package (Turborepo, cached)                                         |
-| `pnpm lint` / `pnpm typecheck`           | ESLint / TypeScript across the repo                                             |
-| `pnpm test`                              | Unit tests                                                                      |
-| `pnpm test:integration`                  | API tests against real Postgres + Redis (needs `docker compose up -d db redis`) |
-| `pnpm --filter @bookeasy/web test:e2e`   | Playwright browser tests, desktop + mobile (reuses `pnpm dev` if running)       |
-| `pnpm --filter @bookeasy/api db:migrate` | Create/apply migrations in development                                          |
-| `pnpm --filter @bookeasy/api db:seed`    | Reset the demo business and logins                                              |
-| `pnpm format`                            | Prettier                                                                        |
+| Command                                  | What it does                                                                                                   |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                               | Run web + API in watch mode                                                                                    |
+| `pnpm check`                             | **Before pushing:** format, lint, typecheck and unit tests in one cached run (~5 s; ~1 s when nothing changed) |
+| `pnpm build`                             | Build every package (Turborepo, cached)                                                                        |
+| `pnpm lint` / `pnpm typecheck`           | ESLint / TypeScript across the repo                                                                            |
+| `pnpm test`                              | Unit tests                                                                                                     |
+| `pnpm test:integration`                  | API tests against real Postgres + Redis (needs `docker compose up -d db redis`)                                |
+| `pnpm --filter @bookeasy/web test:e2e`   | Playwright browser tests, desktop + mobile (reuses `pnpm dev` if running)                                      |
+| `pnpm --filter @bookeasy/api db:migrate` | Create/apply migrations in development                                                                         |
+| `pnpm --filter @bookeasy/api db:seed`    | Reset the demo business and logins                                                                             |
+| `pnpm format`                            | Prettier                                                                                                       |
+
+### What CI runs
+
+Every pull request runs lint, typecheck, unit tests and build (one parallel Turborepo run), API
+integration tests against Postgres and Redis, and Playwright tests against production builds:
+about a minute and a half in total, in parallel. The Docker images, the slowest check, are
+built only when Dockerfiles, dependencies or build config change, and always on `main`.
+Changes to Markdown and `docs/` skip CI.
 
 ## Data model
 

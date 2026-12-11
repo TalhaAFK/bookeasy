@@ -13,6 +13,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:integration": "turbo run test:integration",
+    "check": "prettier --check . && turbo run lint typecheck test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky"
