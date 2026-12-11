@@ -1,0 +1,104 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { ConflictException, Injectable } from '@nestjs/common';
+import type { BookingSource } from '@bookeasy/shared';
+import { isOverlapViolation } from '../common/prisma-exception.filter';
+import type { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import type { SlotContext } from './availability.service';
+import type { Slot } from './slot-engine';
+
+const MINUTE = 60_000;
+export const SLOT_TAKEN = 'That time is no longer available. Please pick another.';
+
+export const bookingInclude = {
+  service: { select: { id: true, name: true, durationMinutes: true } },
+  staff: { select: { id: true, displayName: true } },
+  customer: { select: { id: true, name: true, email: true, phone: true } },
+} as const;
+export type BookingWithRelations = Prisma.BookingGetPayload<{ include: typeof bookingInclude }>;
+
+export interface NewBooking {
+  context: SlotContext;
+  /** A slot the slot engine just returned for this request. */
+  slot: Slot;
+  status: 'PENDING' | 'CONFIRMED';
+  source: BookingSource;
+  notes?: string;
+  /** Finds or creates the customer inside the booking's transaction. */
+  customer: (tx: Prisma.TransactionClient) => Promise<{ id: string }>;
+}
+
+/**
+ * Writes bookings for the public page and the dashboard alike.
+ *
+ * Callers first check the slot with the slot engine, which gives friendly errors; but two
+ * requests can pass that check at the same moment. The database's exclusion constraint settles
+ * the race (ADR 0008): the second insert fails, and we try the next staff member who was free
+ * in the slot, so "any staff" bookings only fail when everyone is taken.
+ */
+@Injectable()
+export class BookingWriter {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async insert(input: NewBooking): Promise<{ booking: BookingWithRelations; manageToken: string }> {
+    const { context, slot } = input;
+    const { business, service } = context;
+    const startAt = new Date(slot.start);
+    const endAt = new Date(startAt.getTime() + service.durationMinutes * MINUTE);
+    const blockedUntil = new Date(endAt.getTime() + service.bufferAfterMinutes * MINUTE);
+    const manageToken = randomBytes(32).toString('base64url');
+
+    for (const staffId of await this.leastBusyFirst(slot.staffIds, context)) {
+      try {
+        const booking = await this.prisma.$transaction(async (tx) => {
+          const customer = await input.customer(tx);
+          return tx.booking.create({
+            data: {
+              businessId: business.id,
+              staffId,
+              serviceId: service.id,
+              customerId: customer.id,
+              startAt,
+              endAt,
+              blockedUntil,
+              status: input.status,
+              source: input.source,
+              priceMinor: service.priceMinor,
+              manageTokenHash: hashToken(manageToken),
+              notes: input.notes ?? null,
+            },
+            include: bookingInclude,
+          });
+        });
+        return { booking, manageToken };
+      } catch (error) {
+        // Someone took this staff member's slot a moment ago; try the next free person.
+        if (isOverlapViolation(error)) continue;
+        throw error;
+      }
+    }
+    throw new ConflictException(SLOT_TAKEN);
+  }
+
+  /** "Any staff": spread work by preferring whoever has the fewest bookings that day. */
+  private async leastBusyFirst(staffIds: string[], context: SlotContext): Promise<string[]> {
+    if (staffIds.length < 2) return staffIds;
+    const counts = await this.prisma.booking.groupBy({
+      by: ['staffId'],
+      where: {
+        staffId: { in: staffIds },
+        status: { not: 'CANCELLED' },
+        startAt: { gte: context.day.start, lt: context.day.end },
+      },
+      _count: { _all: true },
+    });
+    const load = new Map(counts.map((c) => [c.staffId, c._count._all]));
+    return [...staffIds].sort(
+      (a, b) => (load.get(a) ?? 0) - (load.get(b) ?? 0) || a.localeCompare(b),
+    );
+  }
+}
+
+export function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}

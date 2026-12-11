@@ -3,9 +3,21 @@ import type { availabilityQuerySchema, AvailabilityDto, PublicBusinessDto } from
 import type { Parsed } from '../common/zod';
 import type { Business, Service } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { computeSlots, localDayRange, type Slot, type StaffSchedule } from '../slots/slot-engine';
+import { computeSlots, localDayRange, type Slot, type StaffSchedule } from './slot-engine';
 
 const MINUTE = 60_000;
+
+/** How far ahead the owner's own dashboard can book, whatever the public limit is. */
+const STAFF_MAX_ADVANCE_DAYS = 365;
+
+export interface SlotOptions {
+  now?: Date;
+  /**
+   * The dashboard's view: no minimum notice (a walk-in can be booked for right now) and a
+   * year ahead. Public pages use the business's own rules.
+   */
+  staffView?: boolean;
+}
 
 /** Everything the slot engine needs for one service on one local date. */
 export interface SlotContext {
@@ -16,9 +28,14 @@ export interface SlotContext {
   day: { start: Date; end: Date };
 }
 
+export interface ContextOptions {
+  /** Treat this booking's time as free — used when rescheduling it. */
+  excludeBookingId?: string;
+}
+
 /**
  * Loads schedules and busy time from the database and asks the (pure) slot engine for free
- * slots. Used by the public availability endpoint and to validate bookings.
+ * slots. Used by public and dashboard availability, and to validate every booking.
  */
 @Injectable()
 export class AvailabilityService {
@@ -82,15 +99,21 @@ export class AvailabilityService {
     };
   }
 
-  slots(context: SlotContext, date: string, now = new Date()): Slot[] {
+  async findBusinessById(businessId: string): Promise<Business> {
+    return this.prisma.business.findUniqueOrThrow({ where: { id: businessId } });
+  }
+
+  slots(context: SlotContext, date: string, options: SlotOptions = {}): Slot[] {
     const { business, service } = context;
     return computeSlots({
       date,
-      now,
+      now: options.now ?? new Date(),
       timezone: business.timezone,
       slotStepMinutes: business.slotStepMinutes,
-      minLeadMinutes: business.minLeadMinutes,
-      maxAdvanceDays: business.maxAdvanceDays,
+      minLeadMinutes: options.staffView ? 0 : business.minLeadMinutes,
+      maxAdvanceDays: options.staffView
+        ? Math.max(business.maxAdvanceDays, STAFF_MAX_ADVANCE_DAYS)
+        : business.maxAdvanceDays,
       durationMinutes: service.durationMinutes,
       bufferAfterMinutes: service.bufferAfterMinutes,
       staff: context.schedules,
@@ -106,6 +129,7 @@ export class AvailabilityService {
     serviceId: string,
     staffId: string | undefined,
     date: string,
+    options: ContextOptions = {},
   ): Promise<SlotContext> {
     const service = await this.prisma.service.findFirst({
       where: { id: serviceId, businessId: business.id, isActive: true },
@@ -138,6 +162,7 @@ export class AvailabilityService {
           status: { not: 'CANCELLED' },
           startAt: { lt: windowEnd },
           blockedUntil: { gt: day.start },
+          ...(options.excludeBookingId ? { id: { not: options.excludeBookingId } } : {}),
         },
         select: { staffId: true, startAt: true, blockedUntil: true },
       }),

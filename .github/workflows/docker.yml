@@ -1,0 +1,47 @@
+name: Docker
+
+# Building the images is the slowest check (~2 minutes) and only breaks when the Dockerfiles,
+# dependencies or build configuration change; ordinary code changes are already compiled by CI.
+# So pull requests build the images only when those files change, and main always builds them.
+on:
+  pull_request:
+    paths:
+      - 'apps/*/Dockerfile'
+      - '.dockerignore'
+      - '**/package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - '**/tsconfig*.json'
+      - 'apps/web/next.config.ts'
+      - 'apps/api/nest-cli.json'
+      - 'apps/api/prisma.config.ts'
+      - 'apps/api/prisma/**'
+      - '.github/workflows/docker.yml'
+  push:
+    branches: [main]
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          push: false
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}

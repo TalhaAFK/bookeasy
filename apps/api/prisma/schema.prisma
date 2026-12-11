@@ -33,6 +33,13 @@ enum BookingStatus {
   NO_SHOW
 }
 
+/// Where a booking came from: the public page, the AI assistant (M7) or the owner's dashboard.
+enum BookingSource {
+  WEB
+  ASSISTANT
+  DASHBOARD
+}
+
 model User {
   id           String   @id @default(uuid(7)) @db.Uuid
   /// Always stored lowercased (normalised by the shared Zod schema).
@@ -206,8 +213,9 @@ model Customer {
   id         String   @id @default(uuid(7)) @db.Uuid
   businessId String   @map("business_id") @db.Uuid
   name       String
-  /// Always stored lowercased (normalised by the shared Zod schema).
-  email      String
+  /// Always stored lowercased. Optional: phone and walk-in customers may only give a phone
+  /// number. Unique per business when present (Postgres allows many NULLs in a unique index).
+  email      String?
   phone      String?
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -234,6 +242,10 @@ model Booking {
   /// endAt plus the service's buffer: the staff member is busy until then.
   blockedUntil    DateTime      @map("blocked_until") @db.Timestamptz(3)
   status          BookingStatus
+  source          BookingSource @default(WEB)
+  /// The service's price when booked (minor units), so revenue history survives price changes.
+  priceMinor      Int           @map("price_minor")
+  cancelledAt     DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   /// SHA-256 of the customer's manage link token; the token itself is never stored.
   manageTokenHash String        @unique @map("manage_token_hash")
   notes           String?

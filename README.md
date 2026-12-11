@@ -51,17 +51,35 @@ Useful URLs: demo booking page <http://localhost:3000/b/glow-salon> · API docs
 
 ## Scripts
 
-| Command                                  | What it does                                                                    |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `pnpm dev`                               | Run web + API in watch mode                                                     |
-| `pnpm build`                             | Build every package (Turborepo, cached)                                         |
-| `pnpm lint` / `pnpm typecheck`           | ESLint / TypeScript across the repo                                             |
-| `pnpm test`                              | Unit tests                                                                      |
-| `pnpm test:integration`                  | API tests against real Postgres + Redis (needs `docker compose up -d db redis`) |
-| `pnpm --filter @bookeasy/web test:e2e`   | Playwright browser tests, desktop + mobile (reuses `pnpm dev` if running)       |
-| `pnpm --filter @bookeasy/api db:migrate` | Create/apply migrations in development                                          |
-| `pnpm --filter @bookeasy/api db:seed`    | Reset the demo business and logins                                              |
-| `pnpm format`                            | Prettier                                                                        |
+| Command                                  | What it does                                                                                                   |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                               | Run web + API in watch mode                                                                                    |
+| `pnpm check`                             | **Before pushing:** format, lint, typecheck and unit tests in one cached run (~5 s; ~1 s when nothing changed) |
+| `pnpm build`                             | Build every package (Turborepo, cached)                                                                        |
+| `pnpm lint` / `pnpm typecheck`           | ESLint / TypeScript across the repo                                                                            |
+| `pnpm test`                              | Unit tests                                                                                                     |
+| `pnpm test:integration`                  | API tests against real Postgres + Redis (needs `docker compose up -d db redis`)                                |
+| `pnpm --filter @bookeasy/web test:e2e`   | Playwright browser tests, desktop + mobile (reuses `pnpm dev` if running)                                      |
+| `pnpm --filter @bookeasy/api db:migrate` | Create/apply migrations in development                                                                         |
+| `pnpm --filter @bookeasy/api db:seed`    | Reset the demo business and logins                                                                             |
+| `pnpm format`                            | Prettier                                                                                                       |
+
+### What CI runs
+
+Every pull request runs lint, typecheck, unit tests and build (one parallel Turborepo run), API
+integration tests against Postgres and Redis, and Playwright tests against production builds:
+about a minute and a half in total, in parallel. The Docker images, the slowest check, are
+built only when Dockerfiles, dependencies or build config change, and always on `main`.
+Changes to Markdown and `docs/` skip CI.
+
+## The owner dashboard
+
+Log in as the demo owner and open **Bookings**: today's, upcoming and past bookings, filtered by
+status or staff. Each booking shows only the actions its status allows (confirm, cancel, mark
+completed or no-show, reschedule). **New booking** takes a phone or walk-in booking: the same slot
+rules as the public page, without the minimum notice, and an email is optional. **Stats** (owner
+only) shows bookings per week, the no-show rate and a revenue estimate for the last 8 weeks, with
+the definitions on the page. Staff logins see only their own bookings.
 
 ## Data model
 
@@ -70,7 +88,9 @@ Useful URLs: demo booking page <http://localhost:3000/b/glow-salon> · API docs
 Working hours are local minutes in the business's timezone; instants are UTC `timestamptz`
 ([ADR 0007](docs/adr/0007-schedule-in-local-time-bookings-in-utc.md)). A Postgres exclusion
 constraint makes overlapping bookings for one staff member impossible
-([ADR 0008](docs/adr/0008-exclusion-constraint-and-pure-slot-engine.md)).
+([ADR 0008](docs/adr/0008-exclusion-constraint-and-pure-slot-engine.md)). Status changes follow one
+shared transition table, and bookings keep the price they were made at
+([ADR 0009](docs/adr/0009-booking-lifecycle-and-stats-definitions.md)).
 
 ```mermaid
 erDiagram
@@ -150,7 +170,8 @@ erDiagram
   Customer {
     uuid id PK
     uuid businessId FK
-    string email "unique per business"
+    string email "optional; unique per business"
+    string phone "email or phone required"
   }
   Booking {
     uuid id PK
@@ -160,7 +181,10 @@ erDiagram
     timestamptz startAt
     timestamptz endAt
     timestamptz blockedUntil "endAt + buffer; no overlap per staff"
-    enum status "PENDING | CONFIRMED | CANCELLED | ..."
+    enum status "PENDING | CONFIRMED | COMPLETED | NO_SHOW | CANCELLED"
+    enum source "WEB | ASSISTANT | DASHBOARD"
+    int priceMinor "price when booked"
+    timestamptz cancelledAt
     string manageTokenHash UK "SHA-256, never the token"
   }
 ```
