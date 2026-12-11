@@ -7,6 +7,7 @@ import {
   Clock,
   LayoutDashboard,
   LogOut,
+  Plus,
   Scissors,
   Settings,
   Users,
@@ -14,12 +15,14 @@ import {
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { NativeSelect } from '@/components/field';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 
 const ONBOARDING = '/dashboard/onboarding';
+const NEW_BUSINESS = '/dashboard/businesses/new';
 
 const NAV = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -37,7 +40,7 @@ const NAV = [
  * once the session is known (the API still enforces every permission on its own).
  */
 export function DashboardShell({ children }: { children: React.ReactNode }) {
-  const { state, membership, logout } = useAuth();
+  const { state, membership, selectBusiness, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const onOnboarding = pathname === ONBOARDING;
@@ -63,15 +66,44 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   const isOwner = membership.role === 'OWNER';
   const links = NAV.filter((item) => !('ownerOnly' in item) || isOwner);
+  const memberships = state.me.memberships;
+
+  const switchTo = (businessId: string) => {
+    const next = memberships.find((m) => m.business.id === businessId);
+    selectBusiness(businessId);
+    // Stay on the same page unless it's for owners and the user is staff in the other business.
+    const page = NAV.find((item) => item.href !== '/dashboard' && pathname.startsWith(item.href));
+    if (pathname === NEW_BUSINESS || (page && 'ownerOnly' in page && next?.role !== 'OWNER')) {
+      router.push('/dashboard');
+    }
+  };
 
   return (
     <div className="flex flex-1 flex-col md:flex-row">
       <aside className="bg-muted/40 border-b md:w-60 md:shrink-0 md:border-r md:border-b-0">
         <div className="flex items-center justify-between gap-2 px-4 py-3 md:block md:py-5">
-          <Link href="/dashboard" className="flex items-center gap-2 font-semibold">
-            <CalendarCheck2 className="size-5" aria-hidden />
-            <span className="truncate">{membership.business.name}</span>
-          </Link>
+          {memberships.length > 1 ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <CalendarCheck2 className="size-5 shrink-0" aria-hidden />
+              <NativeSelect
+                aria-label="Business"
+                className="h-8 min-w-0 font-semibold"
+                value={membership.business.id}
+                onChange={(e) => switchTo(e.target.value)}
+              >
+                {memberships.map((m) => (
+                  <option key={m.business.id} value={m.business.id}>
+                    {m.business.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          ) : (
+            <Link href="/dashboard" className="flex items-center gap-2 font-semibold">
+              <CalendarCheck2 className="size-5" aria-hidden />
+              <span className="truncate">{membership.business.name}</span>
+            </Link>
+          )}
           <p className="text-muted-foreground hidden text-xs md:mt-1 md:block">
             {state.me.user.name} · {isOwner ? 'Owner' : 'Staff'}
           </p>
@@ -100,10 +132,23 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
+          <Link
+            href={NEW_BUSINESS}
+            aria-current={pathname === NEW_BUSINESS ? 'page' : undefined}
+            className={cn(
+              'flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap md:mt-4',
+              pathname === NEW_BUSINESS
+                ? 'bg-background font-medium shadow-xs'
+                : 'text-muted-foreground hover:bg-background/60',
+            )}
+          >
+            <Plus className="size-4" aria-hidden />
+            Add a business
+          </Link>
           <Button
             variant="ghost"
             size="sm"
-            className="text-muted-foreground shrink-0 justify-start md:mt-4"
+            className="text-muted-foreground shrink-0 justify-start"
             onClick={() => void logout()}
           >
             <LogOut className="size-4" aria-hidden />
@@ -112,7 +157,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </nav>
       </aside>
       <main className="flex-1 px-4 py-6 md:px-8 md:py-8">
-        <div className="mx-auto w-full max-w-4xl">{children}</div>
+        {/* Keyed by business: switching starts each page fresh (filters, open dialogs). */}
+        <div key={membership.business.id} className="mx-auto w-full max-w-4xl">
+          {children}
+        </div>
       </main>
     </div>
   );
