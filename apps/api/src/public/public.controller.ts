@@ -10,7 +10,7 @@ import {
 } from '@bookeasy/shared';
 import { Public } from '../auth/auth.decorators';
 import { zod, ApiZodBody, type Parsed } from '../common/zod';
-import { AvailabilityService } from './availability.service';
+import { AvailabilityService } from '../slots/availability.service';
 import { BookingsService } from './bookings.service';
 
 /** Limits automated mass booking from one address; a real customer books a handful at most. */

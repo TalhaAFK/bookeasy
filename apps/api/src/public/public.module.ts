@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
-import { AvailabilityService } from './availability.service';
+import { SlotsModule } from '../slots/slots.module';
 import { BookingsService } from './bookings.service';
 import { PublicController } from './public.controller';
 
 @Module({
+  imports: [SlotsModule],
   controllers: [PublicController],
-  providers: [AvailabilityService, BookingsService],
-  exports: [AvailabilityService],
+  providers: [BookingsService],
 })
 export class PublicModule {}
