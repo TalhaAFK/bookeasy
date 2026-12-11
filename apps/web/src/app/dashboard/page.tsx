@@ -1,16 +1,20 @@
 'use client';
 
 import { CheckCircle2, Circle, Copy, ExternalLink } from 'lucide-react';
+import { DateTime } from 'luxon';
+import { useMemo } from 'react';
 import Link from 'next/link';
 import { useQueries } from '@tanstack/react-query';
-import type { WorkingInterval } from '@bookeasy/shared';
+import type { BusinessDto, WorkingInterval } from '@bookeasy/shared';
 import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
 import { useAuth, useBusiness } from '@/lib/auth';
-import { keys, useBusinessDetails, useServices, useStaff } from '@/lib/queries';
+import { STATUS_LABEL, STATUS_STYLE } from '@/lib/bookings';
+import { keys, useBookings, useBusinessDetails, useServices, useStaff } from '@/lib/queries';
+import { cn } from '@/lib/utils';
 import { PageHeader } from './dashboard-shell';
 
 export default function OverviewPage() {
@@ -59,6 +63,7 @@ export default function OverviewPage() {
         }
       />
       <div className="grid gap-6 md:grid-cols-2">
+        {details && <TodayCard business={details} />}
         <Card>
           <CardHeader>
             <CardTitle>Setup checklist</CardTitle>
@@ -144,5 +149,62 @@ export default function OverviewPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+/** Today's appointments at a glance; the bookings page has the actions. */
+function TodayCard({ business }: { business: BusinessDto }) {
+  const zone = business.timezone;
+  const today = DateTime.now().setZone(zone).toISODate()!;
+  const query = useMemo(() => {
+    const start = DateTime.fromISO(today, { zone });
+    return { from: start.toISO()!, to: start.plus({ days: 1 }).toISO()! };
+  }, [today, zone]);
+  const { data: bookings } = useBookings(business.id, query);
+  const active = bookings?.filter((b) => b.status !== 'CANCELLED');
+
+  return (
+    <Card className="md:col-span-2">
+      <CardHeader>
+        <CardTitle>Today</CardTitle>
+        <CardDescription>
+          {DateTime.fromISO(today).toFormat('cccc d LLLL')}
+          {active && ` · ${active.length} ${active.length === 1 ? 'booking' : 'bookings'}`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        {!active ? (
+          <Skeleton className="h-16 w-full" />
+        ) : active.length === 0 ? (
+          <p className="text-muted-foreground">Nothing booked for today.</p>
+        ) : (
+          <ul className="divide-y">
+            {active.slice(0, 6).map((b) => (
+              <li key={b.id} className="flex items-center gap-3 py-2">
+                <span className="w-16 shrink-0 font-medium tabular-nums">
+                  {DateTime.fromISO(b.start, { zone }).toFormat('h:mm a')}
+                </span>
+                <span className="min-w-0 flex-1 truncate">
+                  {b.customer.name}
+                  <span className="text-muted-foreground">
+                    {' '}
+                    · {b.service.name} · {b.staff.displayName}
+                  </span>
+                </span>
+                <span className={cn('rounded-full px-2 py-0.5 text-xs', STATUS_STYLE[b.status])}>
+                  {STATUS_LABEL[b.status]}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Link
+          href="/dashboard/bookings"
+          className={buttonVariants({ variant: 'outline', size: 'sm', className: 'w-fit' })}
+        >
+          All bookings
+        </Link>
+      </CardContent>
+    </Card>
   );
 }

@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  BarChart3,
   CalendarCheck2,
+  CalendarDays,
   Clock,
   LayoutDashboard,
   LogOut,
@@ -21,6 +23,8 @@ const ONBOARDING = '/dashboard/onboarding';
 
 const NAV = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
+  { href: '/dashboard/bookings', label: 'Bookings', icon: CalendarDays },
+  { href: '/dashboard/stats', label: 'Stats', icon: BarChart3, ownerOnly: true },
   { href: '/dashboard/services', label: 'Services', icon: Scissors },
   { href: '/dashboard/staff', label: 'Staff', icon: Users },
   { href: '/dashboard/hours', label: 'Hours & time off', icon: Clock },
