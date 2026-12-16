@@ -22,7 +22,7 @@ Approved 2026-12-10. This is the living plan; decisions that change get an ADR i
 | AI model             | Configurable via env. Default Claude Opus 5.5; the eval script also measures Claude Haiku 5.5, and the final choice is made on measured accuracy and cost.    |
 | Booking confirmation | Per-business `autoConfirm` setting, default on. PENDING bookings still block the slot.                                                                        |
 | Staff accounts       | Owner creates a staff login with a temporary password; invite email after M5.                                                                                 |
-| Several businesses   | One login can own or work in several businesses, with a role per business; the dashboard switches between them.                                               |
+| Several businesses   | An owner login can run several businesses and switch between them; staff logins can't add or pick businesses.                                                 |
 | "Any staff"          | Supported; assigns the least-busy free staff member.                                                                                                          |
 | Free plan over limit | Public/assistant bookings refused with a friendly message, owner notified; manual dashboard bookings never blocked.                                           |
 | Language             | English UI; assistant understands Roman Urdu and replies in the customer's language.                                                                          |

@@ -29,4 +29,7 @@ schema) per tenant, Postgres row-level security, or a `business_id` column check
   owner of two shops, or a stylist who also runs their own). The role is checked per business
   on every request, and the dashboard has a business switcher. _(Updated 2026-12-11: at first
   the dashboard opened only the first business, and a staff profile was unique per user, which
-  blocked an owner who takes appointments from creating a second business.)_
+  blocked an owner who takes appointments from creating a second business.)_ _(Updated
+  2026-12-16: only owners add or switch businesses. A login that is staff only, in every
+  business it belongs to, can't create one; the API answers 403 and the dashboard hides the
+  picker and "Add a business".)_

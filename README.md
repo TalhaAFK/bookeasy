@@ -88,9 +88,10 @@ rules as the public page, without the minimum notice, and an email is optional. 
 only) shows bookings per week, the no-show rate and a revenue estimate for the last 8 weeks, with
 the definitions on the page. Staff logins see only their own bookings.
 
-One login can run several businesses: **Add a business** in the menu creates another one with its
-own booking page, services, staff and bookings, and the menu's business picker switches between
-them. Roles are per business, so someone can be staff in one and owner of another.
+One owner login can run several businesses: **Add a business** in the menu creates another one
+with its own booking page, services, staff and bookings, and the menu's business picker switches
+between them. Both are for owners only: a staff login works in its one business and can't add
+or pick businesses (the API refuses business creation for staff-only logins too).
 
 ## Data model
 
