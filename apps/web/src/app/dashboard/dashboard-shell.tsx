@@ -44,6 +44,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const onOnboarding = pathname === ONBOARDING;
+  // Picking or adding a business is for owners; a staff-only login just works in its business.
+  const managesBusinesses =
+    state.status === 'authenticated' && state.me.memberships.some((m) => m.role === 'OWNER');
 
   const redirectTo =
     state.status === 'anonymous'
@@ -52,7 +55,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         ? ONBOARDING
         : state.status === 'authenticated' && membership && onOnboarding
           ? '/dashboard'
-          : null;
+          : membership && !managesBusinesses && pathname === NEW_BUSINESS
+            ? '/dashboard'
+            : null;
 
   useEffect(() => {
     if (redirectTo) router.replace(redirectTo);
@@ -82,7 +87,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <div className="flex flex-1 flex-col md:flex-row">
       <aside className="bg-muted/40 border-b md:w-60 md:shrink-0 md:border-r md:border-b-0">
         <div className="flex items-center justify-between gap-2 px-4 py-3 md:block md:py-5">
-          {memberships.length > 1 ? (
+          {managesBusinesses && memberships.length > 1 ? (
             <div className="flex min-w-0 items-center gap-2">
               <CalendarCheck2 className="size-5 shrink-0" aria-hidden />
               <NativeSelect
@@ -132,19 +137,21 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
-          <Link
-            href={NEW_BUSINESS}
-            aria-current={pathname === NEW_BUSINESS ? 'page' : undefined}
-            className={cn(
-              'flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap md:mt-4',
-              pathname === NEW_BUSINESS
-                ? 'bg-background font-medium shadow-xs'
-                : 'text-muted-foreground hover:bg-background/60',
-            )}
-          >
-            <Plus className="size-4" aria-hidden />
-            Add a business
-          </Link>
+          {managesBusinesses && (
+            <Link
+              href={NEW_BUSINESS}
+              aria-current={pathname === NEW_BUSINESS ? 'page' : undefined}
+              className={cn(
+                'flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap md:mt-4',
+                pathname === NEW_BUSINESS
+                  ? 'bg-background font-medium shadow-xs'
+                  : 'text-muted-foreground hover:bg-background/60',
+              )}
+            >
+              <Plus className="size-4" aria-hidden />
+              Add a business
+            </Link>
+          )}
           <Button
             variant="ghost"
             size="sm"
