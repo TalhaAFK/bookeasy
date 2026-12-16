@@ -63,10 +63,19 @@ else
   fi
 fi
 
+# TEMP(test-accounts): quick blank-password logins for testing; remove with the seed script.
+step "Creating the test accounts, if missing (b1, b2 and their staff)"
+if $RESET; then
+  pnpm --filter @bookeasy/api db:test-accounts --reset
+else
+  pnpm --filter @bookeasy/api db:test-accounts
+fi
+
 cat <<'EOF'
 
   Owner login   demo@bookeasy.app  / demo-password  (Glow Salon & Spa + Fade & Co Barbers)
   Staff login   hamza@bookeasy.app / demo-password
+  Test logins   b1, b1_s1, b1_s2, b2, b2_s1, b2_s2  (blank password; temporary)
 
   Web           http://localhost:3000
   Booking page  http://localhost:3000/b/glow-salon

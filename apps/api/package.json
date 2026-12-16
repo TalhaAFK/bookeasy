@@ -20,7 +20,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
-    "db:seed": "prisma generate && prisma db seed"
+    "db:seed": "prisma generate && prisma db seed",
+    "db:test-accounts": "tsx prisma/seed-test-accounts.ts"
   },
   "dependencies": {
     "@bookeasy/shared": "workspace:*",
