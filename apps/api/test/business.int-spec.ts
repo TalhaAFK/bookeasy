@@ -97,7 +97,7 @@ describe('Businesses, services, staff, hours and time off (integration)', () => 
       expect((barberServices.body as { name: string }[]).map((s) => s.name)).toEqual(['Fade']);
     });
 
-    it('keeps the role per business: staff in one, owner of another', async () => {
+    it('lets only owners add businesses, not staff', async () => {
       const boss = await registerUser(app, 'Boss');
       const { id: salonId } = await createBusiness(boss, { ownerIsStaff: false });
       const staff = await as(boss)
@@ -122,22 +122,19 @@ describe('Businesses, services, staff, hours and time off (integration)', () => 
         password: '',
       };
 
-      // Hamza opens his own shop on the side.
-      const { id: ownShopId } = await createBusiness(hamza, { name: 'Hamza Cuts' });
-
+      // Staff can't open a business; the owner can add another one.
+      await as(hamza)
+        .post('/businesses', { name: 'Hamza Cuts', slug: unique('hamza-cuts') })
+        .expect(403);
       const me = await as(hamza).get('/auth/me').expect(200);
       expect(
         (me.body.memberships as { role: string; business: { id: string } }[]).map((m) => [
           m.business.id,
           m.role,
         ]),
-      ).toEqual([
-        [salonId, 'STAFF'],
-        [ownShopId, 'OWNER'],
-      ]);
-      // Owner powers in his shop, none in his employer's.
-      await as(hamza).patch(`/businesses/${ownShopId}`, { phone: '0300 1112223' }).expect(200);
+      ).toEqual([[salonId, 'STAFF']]);
       await as(hamza).patch(`/businesses/${salonId}`, { phone: '0300 1112223' }).expect(403);
+      await createBusiness(boss, { name: 'Boss Barbers' });
     });
   });
 
