@@ -76,6 +76,8 @@ export interface PublicBusinessDto {
   phone: string | null;
   address: string | null;
   maxAdvanceDays: number;
+  /** False when the business's Free plan has used this month's online bookings. */
+  acceptingOnlineBookings: boolean;
   /** Active services that at least one active staff member performs. */
   services: PublicServiceDto[];
   staff: PublicStaffDto[];
