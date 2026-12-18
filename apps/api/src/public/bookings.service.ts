@@ -2,6 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import type { BookingConfirmationDto, createBookingSchema } from '@bookeasy/shared';
 import { DateTime } from 'luxon';
 import type { Parsed } from '../common/zod';
+import { NotificationQueue } from '../notifications/notification-queue';
 import { AvailabilityService } from '../slots/availability.service';
 import { BookingWriter, SLOT_TAKEN } from '../slots/booking-writer.service';
 
@@ -10,6 +11,7 @@ export class BookingsService {
   constructor(
     private readonly availability: AvailabilityService,
     private readonly writer: BookingWriter,
+    private readonly notifications: NotificationQueue,
   ) {}
 
   /**
@@ -57,6 +59,7 @@ export class BookingsService {
           },
         }),
     });
+    this.notifications.bookingCreated(booking);
 
     return {
       id: booking.id,

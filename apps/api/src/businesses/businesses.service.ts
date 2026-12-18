@@ -29,12 +29,14 @@ export class BusinessesService {
     const { ownerIsStaff, ...fields } = input;
     try {
       const business = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.business.create({ data: fields });
+        const owner = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+        // New-booking emails go to the owner until they set a business email in Settings.
+        const email = fields.email ?? (looksLikeEmail(owner.email) ? owner.email : null);
+        const created = await tx.business.create({ data: { ...fields, email } });
         await tx.membership.create({
           data: { userId, businessId: created.id, role: 'OWNER' },
         });
         if (ownerIsStaff) {
-          const owner = await tx.user.findUniqueOrThrow({ where: { id: userId } });
           await tx.staffMember.create({
             data: {
               businessId: created.id,
@@ -84,6 +86,7 @@ export function toBusinessDto(b: Business): BusinessDto {
     timezone: b.timezone,
     currency: b.currency,
     phone: b.phone,
+    email: b.email,
     address: b.address,
     autoConfirm: b.autoConfirm,
     slotStepMinutes: b.slotStepMinutes,
@@ -91,4 +94,9 @@ export function toBusinessDto(b: Business): BusinessDto {
     maxAdvanceDays: b.maxAdvanceDays,
     plan: b.plan,
   };
+}
+
+// TEMP(test-accounts): logins like "b1" aren't email addresses.
+function looksLikeEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }

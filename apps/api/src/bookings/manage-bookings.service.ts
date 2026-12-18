@@ -15,11 +15,14 @@ import {
   type rescheduleBookingSchema,
   type updateBookingStatusSchema,
 } from '@bookeasy/shared';
+import { ConfigService } from '@nestjs/config';
 import { DateTime } from 'luxon';
+import type { Env } from '../config/env';
 import type { BusinessContext } from '../businesses/business-access.guard';
 import { isOverlapViolation } from '../common/prisma-exception.filter';
 import type { Parsed } from '../common/zod';
 import type { Prisma } from '../generated/prisma/client';
+import { NotificationQueue } from '../notifications/notification-queue';
 import { PrismaService } from '../prisma/prisma.service';
 import { AvailabilityService } from '../slots/availability.service';
 import {
@@ -42,6 +45,8 @@ export class ManageBookingsService {
     private readonly prisma: PrismaService,
     private readonly availability: AvailabilityService,
     private readonly writer: BookingWriter,
+    private readonly notifications: NotificationQueue,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   async list(
@@ -119,6 +124,7 @@ export class ManageBookingsService {
       notes: input.notes,
       customer: (tx) => findOrCreateCustomer(tx, ctx.businessId, { name, email, phone }),
     });
+    this.notifications.bookingCreated(booking);
     return toBookingDto(booking);
   }
 
@@ -139,6 +145,10 @@ export class ManageBookingsService {
       data: { status: next, ...(next === 'CANCELLED' ? { cancelledAt: new Date() } : {}) },
     });
     if (count === 0) throw new ConflictException(CHANGED_MEANWHILE);
+    if (next === 'CANCELLED') this.notifications.bookingCancelled(booking.id, 'business');
+    if (next === 'CONFIRMED' && booking.status === 'PENDING') {
+      this.notifications.bookingConfirmed(booking.id);
+    }
     return this.get(ctx, booking.id);
   }
 
@@ -173,6 +183,9 @@ export class ManageBookingsService {
 
     const { service } = context;
     const endAt = new Date(startAt.getTime() + service.durationMinutes * MINUTE);
+    // Moved inside the reminder window: the "moved" email does the reminding.
+    const leadMs = this.config.get('REMINDER_LEAD_MINUTES', { infer: true }) * MINUTE;
+    const reminderSentAt = startAt.getTime() - leadMs <= Date.now() ? new Date() : null;
     try {
       const { count } = await this.prisma.booking.updateMany({
         where: { id: booking.id, status: booking.status, startAt: booking.startAt },
@@ -181,6 +194,7 @@ export class ManageBookingsService {
           startAt,
           endAt,
           blockedUntil: new Date(endAt.getTime() + service.bufferAfterMinutes * MINUTE),
+          reminderSentAt,
         },
       });
       if (count === 0) throw new ConflictException(CHANGED_MEANWHILE);
@@ -188,6 +202,9 @@ export class ManageBookingsService {
       // Another booking took the new time between our check and the update (ADR 0008).
       if (isOverlapViolation(error)) throw new ConflictException(SLOT_TAKEN);
       throw error;
+    }
+    if (startAt.getTime() !== booking.startAt.getTime() || staffId !== booking.staffId) {
+      this.notifications.bookingRescheduled({ id: booking.id, startAt });
     }
     return this.get(ctx, booking.id);
   }

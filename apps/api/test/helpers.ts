@@ -5,11 +5,22 @@ import request from 'supertest';
 import TestAgent from 'supertest/lib/agent';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import {
+  MAIL_TRANSPORT,
+  MemoryTransport,
+  type MailMessage,
+} from '../src/notifications/mail-transport';
 
 export const API = '/api/v1';
 
+/** Emails "sent" by the app under test; nothing goes over SMTP. */
+export const outbox = new MemoryTransport();
+
 export async function createTestApp(): Promise<NestExpressApplication> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(MAIL_TRANSPORT)
+    .useValue(outbox)
+    .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   configureApp(app);
   await app.init();
@@ -56,3 +67,22 @@ export async function createBusiness(
     .expect(201);
   return res.body as { id: string; slug: string };
 }
+
+/** Waits for the email worker to send a matching email (jobs run in the background). */
+export async function waitForEmail(
+  match: (email: MailMessage) => boolean,
+  timeoutMs = 10_000,
+): Promise<MailMessage> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = outbox.sent.find(match);
+    if (found) return found;
+    if (Date.now() > deadline) {
+      const seen = outbox.sent.map((m) => `${m.to.join(',')}: ${m.subject}`).join('\n  ');
+      throw new Error(`No matching email within ${timeoutMs} ms. Sent so far:\n  ${seen}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+export const sentTo = (address: string) => outbox.sent.filter((m) => m.to.includes(address));

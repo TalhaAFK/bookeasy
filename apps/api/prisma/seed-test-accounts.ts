@@ -11,6 +11,9 @@
  *
  * A test business with no bookings gets random ones (four weeks back, ten days ahead), so
  * re-running never touches bookings you made while testing.
+ *
+ * Logins aren't email addresses, so notifications go to <login>@bookeasy.test instead (the
+ * business email and each staff profile's email). See them all in Mailpit, localhost:8025.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -35,6 +38,7 @@ const BUSINESSES = [1, 2].map((n) => ({
   staff: [`b${n}_s1`, `b${n}_s2`],
 }));
 const ALL_LOGINS = BUSINESSES.flatMap((b) => [b.owner, ...b.staff]);
+const inbox = (login: string) => `${login}@bookeasy.test`;
 
 /** Mon–Sat 09:00–18:00. */
 const WEEK = [1, 2, 3, 4, 5, 6].map((weekday) => ({
@@ -110,6 +114,8 @@ async function seedBookings(businessId: string): Promise<number> {
           source: Math.random() < 0.25 ? ('DASHBOARD' as const) : ('WEB' as const),
           priceMinor: service.priceMinor,
           manageTokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
+          // Booked days ahead, so upcoming ones get their 24-hour reminder email.
+          createdAt: start.minus({ days: 3 }).toJSDate(),
         });
       }
     }
@@ -131,6 +137,22 @@ function statusFor(past: boolean) {
   return 'CONFIRMED' as const;
 }
 
+/** Gives accounts made before email notifications an address to receive them at. */
+async function ensureInboxes(): Promise<void> {
+  for (const spec of BUSINESSES) {
+    await prisma.business.updateMany({
+      where: { slug: spec.slug, email: null },
+      data: { email: inbox(spec.owner) },
+    });
+    for (const login of spec.staff) {
+      await prisma.staffMember.updateMany({
+        where: { business: { slug: spec.slug }, email: login },
+        data: { email: inbox(login) },
+      });
+    }
+  }
+}
+
 /** Adds random bookings to each test business that has none yet. */
 async function ensureBookings(): Promise<void> {
   for (const { slug, name } of BUSINESSES) {
@@ -149,6 +171,7 @@ async function main(): Promise<void> {
   const existing = await prisma.user.count({ where: { email: { in: ALL_LOGINS } } });
   if (existing === ALL_LOGINS.length && !reset) {
     console.log('Test accounts already exist (pass --reset to recreate them).');
+    await ensureInboxes();
     await ensureBookings();
     return;
   }
@@ -174,6 +197,7 @@ async function main(): Promise<void> {
         data: {
           slug: spec.slug,
           name: spec.name,
+          email: inbox(spec.owner),
           timezone: ZONE,
           // Pro, so the staff limit of the Free plan never gets in the way of testing.
           plan: 'PRO',
@@ -197,7 +221,7 @@ async function main(): Promise<void> {
             businessId: business.id,
             userId: user.id,
             displayName: user.name,
-            email: user.email,
+            email: inbox(user.email),
             services: { create: services.map((s) => ({ serviceId: s.id })) },
             workingHours: { create: WEEK },
           },

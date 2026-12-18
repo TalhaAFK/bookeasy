@@ -18,6 +18,24 @@ describe('validateEnv', () => {
     });
   });
 
+  it('defaults email to the local Mailpit inbox and runs the worker', () => {
+    expect(validateEnv(valid)).toMatchObject({
+      SMTP_HOST: 'localhost',
+      SMTP_PORT: 1025,
+      SMTP_SECURE: false,
+      MAIL_FROM: 'bookings@bookeasy.local',
+      EMAIL_WORKER: true,
+      REMINDER_LEAD_MINUTES: 1440,
+    });
+  });
+
+  it('reads "false" as false, not as a non-empty string', () => {
+    const env = validateEnv({ ...valid, SMTP_SECURE: 'true', EMAIL_WORKER: 'false' });
+    expect(env.SMTP_SECURE).toBe(true);
+    expect(env.EMAIL_WORKER).toBe(false);
+    expect(() => validateEnv({ ...valid, EMAIL_WORKER: 'yes' })).toThrow(/EMAIL_WORKER/);
+  });
+
   it('coerces numeric strings from the environment', () => {
     expect(validateEnv({ ...valid, PORT: '8080' }).PORT).toBe(8080);
   });
