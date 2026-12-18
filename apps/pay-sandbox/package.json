@@ -1,0 +1,18 @@
+{
+  "name": "@bookeasy/pay-sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local stand-in for Stripe: same API, a test checkout and portal, and a dashboard of simulated payments",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch-path=src src/main.ts",
+    "start": "node src/main.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-reporter=spec \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "stripe": "^23.3.0"
+  }
+}
