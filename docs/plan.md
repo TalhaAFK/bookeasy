@@ -5,12 +5,14 @@ Approved 2026-12-10. This is the living plan; decisions that change get an ADR i
 ## Where we are (updated 2026-12-18)
 
 - **Done and merged:** M1 foundation, M2 auth + catalogue, M3 slot engine + public booking page,
-  M4 owner dashboard (booking management, manual bookings, rescheduling, weekly stats), and
-  several businesses per login (owners only; [#5](https://github.com/TalhaAFK/bookeasy/pull/5)).
-- **In progress:** M5 booking emails (`milestone-5`): confirmations, cancellations, 24-hour
-  reminders and the customer's cancel link, sent through BullMQ to Mailpit locally
-  ([ADR 0010](adr/0010-email-notifications.md)).
-- **Next:** M6 billing.
+  M4 owner dashboard (booking management, manual bookings, rescheduling, weekly stats), several
+  businesses per login (owners only; [#5](https://github.com/TalhaAFK/bookeasy/pull/5)), and M5
+  booking emails with the home-page business list
+  ([#6](https://github.com/TalhaAFK/bookeasy/pull/6), [ADR 0010](adr/0010-email-notifications.md)).
+- **In progress:** M6 billing (`milestone-6`): Free/Pro plans and their limits, Stripe Checkout
+  and portal, webhooks, and a local Stripe sandbox on :8026
+  ([ADR 0011](adr/0011-billing-with-stripe-and-a-local-sandbox.md)).
+- **Next:** M7 AI booking assistant.
 - **Before deploying:** remove the temporary test accounts (everything marked
   `TEMP(test-accounts)`).
 - Try it: `pnpm --filter @bookeasy/api db:seed`, then log in as `demo@bookeasy.app` /
@@ -29,6 +31,7 @@ Approved 2026-12-10. This is the living plan; decisions that change get an ADR i
 | Several businesses   | An owner login can run several businesses and switch between them; staff logins can't add or pick businesses.                                                 |
 | "Any staff"          | Supported; assigns the least-busy free staff member.                                                                                                          |
 | Free plan over limit | Public/assistant bookings refused with a friendly message, owner notified; manual dashboard bookings never blocked.                                           |
+| Plans                | Free: 50 online bookings/month, 1 staff. Pro: unlimited, monthly via Stripe. Going back to Free keeps existing staff.                                         |
 | Language             | English UI; assistant understands Roman Urdu and replies in the customer's language.                                                                          |
 | Out of scope         | SMS/WhatsApp, customer deposits, multi-location, calendar sync, Urdu (Nastaliq) UI.                                                                           |
 
@@ -82,7 +85,7 @@ flowchart LR
 ER diagram of what exists so far: [README → Data model](../README.md#data-model) (`apps/api/prisma/schema.prisma` is the source of truth).
 Built: User, RefreshToken, Membership, Business, StaffMember, Service, StaffService, WorkingHours,
 TimeOff, Customer (email or phone), Booking (status, source, price snapshot, cancelledAt).
-Still to come: Subscription, UsageCounter, StripeEvent (M6), AssistantSession (M7).
+Still to come: AssistantSession (M7).
 
 ## API endpoints (`/api/v1`, Swagger at `/api/docs`)
 
@@ -96,7 +99,7 @@ Still to come: Subscription, UsageCounter, StripeEvent (M6), AssistantSession (M
 | Time off | `GET/POST/DELETE …/time-off`                                                                                                                                                                       |
 | Bookings | `GET …/bookings`, `GET …/bookings/:id`, `POST …/bookings`, `PATCH …/bookings/:id/status`, `POST …/bookings/:id/reschedule`, `GET …/availability` (staff view)                                      |
 | Stats    | `GET …/stats?weeks=8` (owner only)                                                                                                                                                                 |
-| Billing  | `GET …/billing`, `POST …/billing/checkout`, `POST …/billing/portal`, `POST /webhooks/stripe`                                                                                                       |
+| Billing  | `GET …/billing`, `POST …/billing/checkout`, `POST …/billing/portal`, `POST …/billing/refresh`, `POST /webhooks/stripe`                                                                             |
 | Public   | `GET /public/b/:slug`, `GET /public/b/:slug/availability`, `POST /public/b/:slug/bookings`, `GET /public/bookings/:token`, `POST /public/bookings/:token/cancel`, `POST /public/b/:slug/assistant` |
 | Ops      | `GET /health`, `GET /health/ready`                                                                                                                                                                 |
 
@@ -108,8 +111,8 @@ Still to come: Subscription, UsageCounter, StripeEvent (M6), AssistantSession (M
 | M2  | `feat/m2-auth-crud`     | Schema + migrations, auth, roles, CRUD for business/services/staff/hours/time off, seed, dashboard pages, integration tests                                                     | ✅ Merged ([#2](https://github.com/TalhaAFK/bookeasy/pull/2)) |
 | M3  | `feat/m3-slots-booking` | Slot engine (tests first), exclusion constraint, booking endpoint, public booking page, race test, Playwright E2E                                                               | ✅ Merged ([#3](https://github.com/TalhaAFK/bookeasy/pull/3)) |
 | M4  | `feat/m4-dashboard`     | Bookings management, manual bookings, stats + charts, mobile layout                                                                                                             | ✅ Merged ([#4](https://github.com/TalhaAFK/bookeasy/pull/4)) |
-| M5  | `milestone-5`           | BullMQ, confirmation/cancel emails, 24h reminders, sweeper, cancel link                                                                                                         | In progress                                                   |
-| M6  | `feat/m6-billing`       | Stripe Checkout/Portal, webhooks, plan limits, upgrade UI                                                                                                                       | Not started                                                   |
+| M5  | `milestone-5`           | BullMQ, confirmation/cancel emails, 24h reminders, sweeper, cancel link                                                                                                         | ✅ Merged ([#6](https://github.com/TalhaAFK/bookeasy/pull/6)) |
+| M6  | `milestone-6`           | Stripe Checkout/Portal, webhooks, plan limits, upgrade UI, local Stripe sandbox                                                                                                 | In progress                                                   |
 | M7  | `feat/m7-assistant`     | AI booking assistant with guardrails + 20-case evaluation script                                                                                                                | Not started                                                   |
 | M8  | `feat/m8-deploy`        | Deployment, demo data, error tracking, README, ADRs, CV bullets                                                                                                                 | Not started                                                   |
 
