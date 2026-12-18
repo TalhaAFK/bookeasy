@@ -41,7 +41,9 @@ pnpm --filter @bookeasy/api db:seed
 
 **One command to (re)start everything:** `./run.sh` stops any running app servers, starts
 Postgres/Redis/Mailpit, applies new migrations (your data is kept), loads the demo data if the
-database is empty, and starts web, API and the payments sandbox. **`./run.sh --reset`** starts
+database is empty, and starts web, API and the payments sandbox. Once they answer, it opens a new
+browser window with a tab each for the app, the API docs, the email inbox and the payments
+sandbox (`--no-browser` skips that). **`./run.sh --reset`** starts
 over instead: it wipes the local database, reloads the demo data and empties Redis, the Mailpit
 inbox and the payments sandbox. Neither touches your code.
 
