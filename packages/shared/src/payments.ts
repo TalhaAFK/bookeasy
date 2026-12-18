@@ -19,8 +19,9 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const PAID_VIA = ['CARD_ONLINE', 'CASH', 'CARD', 'BANK_TRANSFER'] as const;
 export type PaidVia = (typeof PAID_VIA)[number];
 
-/** In-person ways staff can record. */
+/** In-person ways to pay: what customers choose when paying at the business, and staff record. */
 export const IN_PERSON_PAID_VIA = ['CASH', 'CARD', 'BANK_TRANSFER'] as const;
+export type InPersonPaidVia = (typeof IN_PERSON_PAID_VIA)[number];
 
 /**
  * The business's online-payment setting. OFF: customers pay at the business. OPTIONAL: they
@@ -36,6 +37,8 @@ export interface PaymentDto {
   method: PaymentMethod;
   status: PaymentStatus;
   paidVia: PaidVia | null;
+  /** Paying at the business: how the customer said they'll pay, if they said. */
+  plannedVia: InPersonPaidVia | null;
   paidAt: string | null;
   refundedAt: string | null;
 }

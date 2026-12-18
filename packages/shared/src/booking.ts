@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { emailSchema } from './auth.js';
-import { PAYMENT_METHODS, type OnlinePayments, type PaymentDto } from './payments.js';
+import {
+  IN_PERSON_PAID_VIA,
+  PAYMENT_METHODS,
+  type OnlinePayments,
+  type PaymentDto,
+} from './payments.js';
 
 export const BOOKING_STATUSES = [
   /** Held for an online card payment; confirmed when it goes through, released if it doesn't. */
@@ -55,6 +60,8 @@ export const createBookingSchema = z.object({
   notes: optionalText(500),
   /** Ignored unless the business takes card payments (and forced to ONLINE if it requires them). */
   paymentMethod: z.enum(PAYMENT_METHODS).default('AT_VISIT'),
+  /** Paying at the business: how the customer will pay (cash, card machine, bank transfer). */
+  plannedPaidVia: z.enum(IN_PERSON_PAID_VIA).optional(),
 });
 export type CreateBookingInput = z.input<typeof createBookingSchema>;
 
