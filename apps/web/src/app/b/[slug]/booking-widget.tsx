@@ -11,13 +11,14 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Clock, Hourglass } from 'lucide-react';
 import { DateTime } from 'luxon';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import type { z } from 'zod';
 import { Field } from '@/components/field';
 import { DayStrip, TimeGrid, daysFrom } from '@/components/slot-picker';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -313,6 +314,13 @@ function Confirmation({
           <dt className="text-muted-foreground">Name</dt>
           <dd>{booking.customer.name}</dd>
         </dl>
+        <p className="text-muted-foreground text-center text-sm">
+          We&apos;ve emailed the details to <strong>{booking.customer.email}</strong>, with a link
+          to cancel if your plans change.
+        </p>
+        <Link href={`/booking/${booking.manageToken}`} className={buttonVariants()}>
+          View or cancel this booking
+        </Link>
         <Button variant="outline" onClick={onBookAnother}>
           Book another appointment
         </Button>

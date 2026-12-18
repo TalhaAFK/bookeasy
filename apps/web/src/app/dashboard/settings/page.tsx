@@ -52,6 +52,7 @@ function SettingsFormCard({ business }: { business: BusinessDto }) {
       slug: business.slug,
       timezone: business.timezone,
       phone: business.phone ?? '',
+      email: business.email ?? '',
       address: business.address ?? '',
       autoConfirm: business.autoConfirm,
       slotStepMinutes: business.slotStepMinutes as SettingsForm['slotStepMinutes'],
@@ -98,6 +99,13 @@ function SettingsFormCard({ business }: { business: BusinessDto }) {
           </Field>
           <Field label="Phone" error={errors.phone?.message}>
             {(p) => <Input {...p} type="tel" {...form.register('phone')} />}
+          </Field>
+          <Field
+            label="Business email"
+            error={errors.email?.message}
+            hint="New bookings and cancellations are emailed here; customers' replies come here too."
+          >
+            {(p) => <Input {...p} type="email" {...form.register('email')} />}
           </Field>
           <Field label="Address" error={errors.address?.message}>
             {(p) => <Input {...p} {...form.register('address')} />}
