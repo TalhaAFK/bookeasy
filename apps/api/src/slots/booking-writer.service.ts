@@ -1,8 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { BookingSource } from '@bookeasy/shared';
 import { isOverlapViolation } from '../common/prisma-exception.filter';
 import type { Prisma } from '../generated/prisma/client';
+import { hashToken, ManageLinks, uuidv7 } from '../manage-links/manage-links.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { SlotContext } from './availability.service';
 import type { Slot } from './slot-engine';
@@ -38,7 +38,10 @@ export interface NewBooking {
  */
 @Injectable()
 export class BookingWriter {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly links: ManageLinks,
+  ) {}
 
   async insert(input: NewBooking): Promise<{ booking: BookingWithRelations; manageToken: string }> {
     const { context, slot } = input;
@@ -46,7 +49,9 @@ export class BookingWriter {
     const startAt = new Date(slot.start);
     const endAt = new Date(startAt.getTime() + service.durationMinutes * MINUTE);
     const blockedUntil = new Date(endAt.getTime() + service.bufferAfterMinutes * MINUTE);
-    const manageToken = randomBytes(32).toString('base64url');
+    // The id is chosen here because the manage link is derived from it.
+    const id = uuidv7();
+    const manageToken = this.links.tokenFor(id);
 
     for (const staffId of await this.leastBusyFirst(slot.staffIds, context)) {
       try {
@@ -54,6 +59,7 @@ export class BookingWriter {
           const customer = await input.customer(tx);
           return tx.booking.create({
             data: {
+              id,
               businessId: business.id,
               staffId,
               serviceId: service.id,
@@ -97,8 +103,4 @@ export class BookingWriter {
       (a, b) => (load.get(a) ?? 0) - (load.get(b) ?? 0) || a.localeCompare(b),
     );
   }
-}
-
-export function hashToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
 }

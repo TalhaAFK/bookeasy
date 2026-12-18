@@ -106,6 +106,27 @@ describe('Public booking (integration)', () => {
     }));
   };
 
+  it('lists only opted-in businesses that can take bookings, and searches them', async () => {
+    const name = unique('Directory Salon');
+    const listed = await salon({ business: { name, listed: true } });
+    await salon({ business: { name: `${name} hidden` } }); // not opted in
+    const owner = await registerUser(app);
+    await createBusiness(owner, { name: `${name} empty`, listed: true }); // nothing to book
+
+    const all = await newClient(app).get(`${API}/public/businesses`).query({ q: name }).expect(200);
+    expect(all.body).toEqual([{ name, slug: listed.slug, address: null, services: ['Haircut'] }]);
+
+    const byService = await newClient(app)
+      .get(`${API}/public/businesses`)
+      .query({ q: 'haircut' })
+      .expect(200);
+    expect((byService.body as { slug: string }[]).map((b) => b.slug)).toContain(listed.slug);
+    await newClient(app)
+      .get(`${API}/public/businesses`)
+      .query({ q: 'x'.repeat(101) })
+      .expect(400);
+  });
+
   it('returns 404 for an unknown booking page', async () => {
     await pub('/no-such-business').expect(404);
     await pub('/no-such-business/availability')

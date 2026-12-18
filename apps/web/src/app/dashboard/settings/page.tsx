@@ -52,8 +52,10 @@ function SettingsFormCard({ business }: { business: BusinessDto }) {
       slug: business.slug,
       timezone: business.timezone,
       phone: business.phone ?? '',
+      email: business.email ?? '',
       address: business.address ?? '',
       autoConfirm: business.autoConfirm,
+      listed: business.listed,
       slotStepMinutes: business.slotStepMinutes as SettingsForm['slotStepMinutes'],
       minLeadMinutes: business.minLeadMinutes,
       maxAdvanceDays: business.maxAdvanceDays,
@@ -61,6 +63,7 @@ function SettingsFormCard({ business }: { business: BusinessDto }) {
   });
   const { errors, isSubmitting, isDirty } = form.formState;
   const autoConfirm = useWatch({ control: form.control, name: 'autoConfirm' });
+  const listed = useWatch({ control: form.control, name: 'listed' });
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
@@ -99,9 +102,30 @@ function SettingsFormCard({ business }: { business: BusinessDto }) {
           <Field label="Phone" error={errors.phone?.message}>
             {(p) => <Input {...p} type="tel" {...form.register('phone')} />}
           </Field>
+          <Field
+            label="Business email"
+            error={errors.email?.message}
+            hint="New bookings and cancellations are emailed here; customers' replies come here too."
+          >
+            {(p) => <Input {...p} type="email" {...form.register('email')} />}
+          </Field>
           <Field label="Address" error={errors.address?.message}>
             {(p) => <Input {...p} {...form.register('address')} />}
           </Field>
+          <div className="flex items-start gap-3 sm:col-span-2">
+            <Switch
+              id="listed"
+              checked={listed}
+              onCheckedChange={(checked) => form.setValue('listed', checked, { shouldDirty: true })}
+            />
+            <div className="grid gap-1">
+              <Label htmlFor="listed">Show on the BookEasy home page</Label>
+              <p className="text-muted-foreground text-xs">
+                Customers can find you under &ldquo;Book an appointment&rdquo;. Your booking page
+                works either way.
+              </p>
+            </div>
+          </div>
           <Field label="Time zone" error={errors.timezone?.message} className="sm:col-span-2">
             {(p) => (
               <NativeSelect {...p} {...form.register('timezone')}>

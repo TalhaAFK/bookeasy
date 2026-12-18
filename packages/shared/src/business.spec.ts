@@ -17,6 +17,15 @@ describe('business schemas', () => {
     expect(updateBusinessSchema.parse({ name: 'New Name' })).toEqual({ name: 'New Name' });
   });
 
+  it('takes an optional business email, and clears it when blank', () => {
+    expect(updateBusinessSchema.parse({ email: ' Hello@Glow.PK ' })).toEqual({
+      email: 'hello@glow.pk',
+    });
+    expect(updateBusinessSchema.parse({ email: '  ' })).toEqual({ email: null });
+    expect(updateBusinessSchema.safeParse({ email: 'not-an-email' }).success).toBe(false);
+    expect(createBusinessSchema.parse({ name: 'Glow', slug: 'glow' })).not.toHaveProperty('email');
+  });
+
   it('rejects an unknown time zone', () => {
     expect(updateBusinessSchema.safeParse({ timezone: 'Asia/Lahore' }).success).toBe(false);
   });

@@ -2,13 +2,17 @@
 
 Approved 2026-12-10. This is the living plan; decisions that change get an ADR in [`adr/`](adr/).
 
-## Where we are (updated 2026-12-11)
+## Where we are (updated 2026-12-18)
 
 - **Done and merged:** M1 foundation, M2 auth + catalogue, M3 slot engine + public booking page,
-  M4 owner dashboard (booking management, manual bookings, rescheduling, weekly stats).
-- **In review:** several businesses per login (`feat/multi-business`): a business switcher and
-  "Add a business" in the dashboard.
-- **Next:** M5 email confirmations and 24-hour reminders (BullMQ).
+  M4 owner dashboard (booking management, manual bookings, rescheduling, weekly stats), and
+  several businesses per login (owners only; [#5](https://github.com/TalhaAFK/bookeasy/pull/5)).
+- **In progress:** M5 booking emails (`milestone-5`): confirmations, cancellations, 24-hour
+  reminders and the customer's cancel link, sent through BullMQ to Mailpit locally
+  ([ADR 0010](adr/0010-email-notifications.md)).
+- **Next:** M6 billing.
+- **Before deploying:** remove the temporary test accounts (everything marked
+  `TEMP(test-accounts)`).
 - Try it: `pnpm --filter @bookeasy/api db:seed`, then log in as `demo@bookeasy.app` /
   `demo-password`. The seed includes 8 weeks of booking history, so the stats have data, and
   the demo owner runs two businesses (Glow Salon & Spa and Fade & Co Barbers).
@@ -104,7 +108,7 @@ Still to come: Subscription, UsageCounter, StripeEvent (M6), AssistantSession (M
 | M2  | `feat/m2-auth-crud`     | Schema + migrations, auth, roles, CRUD for business/services/staff/hours/time off, seed, dashboard pages, integration tests                                                     | ✅ Merged ([#2](https://github.com/TalhaAFK/bookeasy/pull/2)) |
 | M3  | `feat/m3-slots-booking` | Slot engine (tests first), exclusion constraint, booking endpoint, public booking page, race test, Playwright E2E                                                               | ✅ Merged ([#3](https://github.com/TalhaAFK/bookeasy/pull/3)) |
 | M4  | `feat/m4-dashboard`     | Bookings management, manual bookings, stats + charts, mobile layout                                                                                                             | ✅ Merged ([#4](https://github.com/TalhaAFK/bookeasy/pull/4)) |
-| M5  | `feat/m5-notifications` | BullMQ, confirmation/cancel emails, 24h reminders, sweeper, cancel link                                                                                                         | Not started                                                   |
+| M5  | `milestone-5`           | BullMQ, confirmation/cancel emails, 24h reminders, sweeper, cancel link                                                                                                         | In progress                                                   |
 | M6  | `feat/m6-billing`       | Stripe Checkout/Portal, webhooks, plan limits, upgrade UI                                                                                                                       | Not started                                                   |
 | M7  | `feat/m7-assistant`     | AI booking assistant with guardrails + 20-case evaluation script                                                                                                                | Not started                                                   |
 | M8  | `feat/m8-deploy`        | Deployment, demo data, error tracking, README, ADRs, CV bullets                                                                                                                 | Not started                                                   |

@@ -1,4 +1,4 @@
-import type { PublicBusinessDto } from '@bookeasy/shared';
+import type { DirectoryBusinessDto, PublicBusinessDto } from '@bookeasy/shared';
 
 /**
  * Server-side calls from Next.js to the API. The browser never uses these: they run in server
@@ -12,4 +12,12 @@ export async function getPublicBusiness(slug: string): Promise<PublicBusinessDto
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Loading booking page "${slug}" failed: ${res.status}`);
   return (await res.json()) as PublicBusinessDto;
+}
+
+/** Businesses customers can book with, for the home page; optionally filtered by `q`. */
+export async function getDirectory(q?: string): Promise<DirectoryBusinessDto[]> {
+  const query = q ? `?q=${encodeURIComponent(q)}` : '';
+  const res = await fetch(`${API_URL}/api/v1/public/businesses${query}`);
+  if (!res.ok) throw new Error(`Loading the business list failed: ${res.status}`);
+  return (await res.json()) as DirectoryBusinessDto[];
 }

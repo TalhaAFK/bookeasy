@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { timeZoneSchema } from './time.js';
+import { emailSchema } from './auth.js';
 
 /** Paths the public site uses itself, so no business can claim them as its slug. */
 const RESERVED_SLUGS = new Set(['admin', 'api', 'app', 'dashboard', 'login', 'register', 'new']);
@@ -32,8 +33,15 @@ const businessFields = {
   slug: slugSchema,
   timezone: timeZoneSchema,
   phone: z.string().trim().max(30).optional(),
+  /** Notifications and customers' replies go here. A blank field clears it. */
+  email: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    emailSchema.nullable().optional(),
+  ),
   address: z.string().trim().max(200).optional(),
   autoConfirm: z.boolean(),
+  /** Show the business in "Book an appointment" on the BookEasy home page. */
+  listed: z.boolean(),
   slotStepMinutes: z.union([
     z.literal(5),
     z.literal(10),
@@ -53,6 +61,7 @@ export const createBusinessSchema = z.object({
   ...businessFields,
   timezone: businessFields.timezone.default('Asia/Karachi'),
   autoConfirm: businessFields.autoConfirm.default(true),
+  listed: businessFields.listed.default(false),
   slotStepMinutes: businessFields.slotStepMinutes.default(15),
   minLeadMinutes: businessFields.minLeadMinutes.default(60),
   maxAdvanceDays: businessFields.maxAdvanceDays.default(60),
@@ -71,10 +80,25 @@ export interface BusinessDto {
   timezone: string;
   currency: string;
   phone: string | null;
+  email: string | null;
   address: string | null;
   autoConfirm: boolean;
+  listed: boolean;
   slotStepMinutes: number;
   minLeadMinutes: number;
   maxAdvanceDays: number;
   plan: 'FREE' | 'PRO';
+}
+
+/** `GET /public/businesses?q=`: the home page's list of businesses taking bookings. */
+export const directoryQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+});
+
+export interface DirectoryBusinessDto {
+  name: string;
+  slug: string;
+  address: string | null;
+  /** Names of bookable services, alphabetical. */
+  services: string[];
 }

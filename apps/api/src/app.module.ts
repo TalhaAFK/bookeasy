@@ -8,6 +8,8 @@ import { AuthModule } from './auth/auth.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { BusinessesModule } from './businesses/businesses.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { ManageLinksModule } from './manage-links/manage-links.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { validateEnv, type Env } from './config/env';
 import { HealthModule } from './health/health.module';
@@ -57,6 +59,8 @@ const MAX_REQUEST_ID_LENGTH = 128;
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
     PrismaModule,
     RedisModule,
+    ManageLinksModule,
+    NotificationsModule,
     HealthModule,
     AuthModule,
     BusinessesModule,

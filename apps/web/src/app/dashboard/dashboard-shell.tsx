@@ -7,6 +7,7 @@ import {
   Clock,
   LayoutDashboard,
   LogOut,
+  Mail,
   Plus,
   Scissors,
   Settings,
@@ -151,6 +152,18 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <Plus className="size-4" aria-hidden />
               Add a business
             </Link>
+          )}
+          {process.env.NODE_ENV === 'development' && (
+            // Dev only: every email the app sends lands in Mailpit, the local test inbox.
+            <a
+              href="http://localhost:8025"
+              target="_blank"
+              rel="noreferrer"
+              className="text-muted-foreground hover:bg-background/60 flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap"
+            >
+              <Mail className="size-4" aria-hidden />
+              Test inbox
+            </a>
           )}
           <Button
             variant="ghost"
