@@ -54,6 +54,7 @@ export class BookingsService {
       source: 'WEB',
       notes: input.notes,
       paymentMethod: online ? 'ONLINE' : 'AT_VISIT',
+      plannedPaidVia: online ? undefined : input.plannedPaidVia,
       holdExpiresAt: online ? this.payments.holdUntil() : undefined,
       customer: (tx) =>
         tx.customer.upsert({

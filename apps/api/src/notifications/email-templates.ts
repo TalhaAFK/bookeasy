@@ -55,12 +55,23 @@ const PAID_VIA_LABEL: Record<string, string> = {
 };
 
 /** The payment line in booking emails. */
-export function paymentLabel(b: { paymentStatus: string; paidVia: string | null }): string {
+const PLANNED_LABEL: Record<string, string> = {
+  CASH: 'in cash',
+  CARD: 'by card',
+  BANK_TRANSFER: 'by bank transfer',
+};
+
+export function paymentLabel(b: {
+  paymentStatus: string;
+  paidVia: string | null;
+  plannedPaidVia?: string | null;
+}): string {
   if (b.paymentStatus === 'REFUNDED') return 'Refunded to the card it was paid with';
   if (b.paymentStatus === 'PAID') {
     return b.paidVia ? `Paid ${PAID_VIA_LABEL[b.paidVia] ?? ''}`.trim() : 'Paid';
   }
-  return 'Pay at the business';
+  const planned = b.plannedPaidVia ? PLANNED_LABEL[b.plannedPaidVia] : undefined;
+  return planned ? `Pay at the business, ${planned}` : 'Pay at the business';
 }
 
 const when = (v: BookingEmailView) =>

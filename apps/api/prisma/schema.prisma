@@ -299,6 +299,8 @@ model Booking {
   paymentMethod           PaymentMethod @default(AT_VISIT) @map("payment_method")
   paymentStatus           PaymentStatus @default(UNPAID) @map("payment_status")
   paidVia                 PaidVia?      @map("paid_via")
+  /// Paying at the business: how the customer said they'll pay (CASH, CARD or BANK_TRANSFER).
+  plannedPaidVia          PaidVia?      @map("planned_paid_via")
   paidAt                  DateTime?     @map("paid_at") @db.Timestamptz(3)
   refundedAt              DateTime?     @map("refunded_at") @db.Timestamptz(3)
   /// An unpaid online booking releases its slot after this.

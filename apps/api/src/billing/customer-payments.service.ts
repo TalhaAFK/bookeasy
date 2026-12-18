@@ -26,6 +26,7 @@ interface PaymentFields {
   paymentMethod: PaymentDto['method'];
   paymentStatus: PaymentDto['status'];
   paidVia: PaymentDto['paidVia'];
+  plannedPaidVia: PaymentDto['paidVia'];
   paidAt: Date | null;
   refundedAt: Date | null;
 }
@@ -35,6 +36,7 @@ export function toPaymentDto(b: PaymentFields): PaymentDto {
     method: b.paymentMethod,
     status: b.paymentStatus,
     paidVia: b.paidVia,
+    plannedVia: b.plannedPaidVia && b.plannedPaidVia !== 'CARD_ONLINE' ? b.plannedPaidVia : null,
     paidAt: b.paidAt?.toISOString() ?? null,
     refundedAt: b.refundedAt?.toISOString() ?? null,
   };

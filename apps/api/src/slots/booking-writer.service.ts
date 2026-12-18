@@ -25,6 +25,8 @@ export interface NewBooking {
   status: 'AWAITING_PAYMENT' | 'PENDING' | 'CONFIRMED';
   source: BookingSource;
   paymentMethod?: 'ONLINE' | 'AT_VISIT';
+  /** Paying at the business: how the customer said they'll pay. */
+  plannedPaidVia?: 'CASH' | 'CARD' | 'BANK_TRANSFER';
   /** For AWAITING_PAYMENT: when the slot is released if still unpaid. */
   holdExpiresAt?: Date;
   notes?: string;
@@ -80,6 +82,7 @@ export class BookingWriter {
               status: input.status,
               source: input.source,
               paymentMethod: input.paymentMethod ?? 'AT_VISIT',
+              plannedPaidVia: input.plannedPaidVia ?? null,
               holdExpiresAt: input.holdExpiresAt ?? null,
               priceMinor: service.priceMinor,
               manageTokenHash: hashToken(manageToken),

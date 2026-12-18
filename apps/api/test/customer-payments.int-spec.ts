@@ -203,14 +203,23 @@ describe('Customer payments (integration)', () => {
   it('pay at the business: booked straight away, unpaid until staff record the payment', async () => {
     const s = await salon('OPTIONAL');
     const email = `${unique('cash')}@example.com`;
-    const res = await book(s, at('10:00'), 'AT_VISIT', email).expect(201);
+    const res = await newClient(app)
+      .post(`${API}/public/b/${s.slug}/bookings`)
+      .send({
+        serviceId: s.serviceId,
+        start: at('10:00'),
+        customer: { name: 'Bilal Ahmed', email },
+        paymentMethod: 'AT_VISIT',
+        plannedPaidVia: 'CASH',
+      })
+      .expect(201);
     expect(res.body).toMatchObject({
       status: 'CONFIRMED',
       checkoutUrl: null,
-      payment: { method: 'AT_VISIT', status: 'UNPAID', paidVia: null },
+      payment: { method: 'AT_VISIT', status: 'UNPAID', paidVia: null, plannedVia: 'CASH' },
     });
     const mail = await waitForEmail((m) => m.to.includes(email));
-    expect(mail.text).toContain('Pay at the business');
+    expect(mail.text).toContain('Pay at the business, in cash');
 
     const unpaid = await as(s.owner)
       .get(`/businesses/${s.bid}/bookings?paymentStatus=UNPAID`)
