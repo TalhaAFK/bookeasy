@@ -24,6 +24,14 @@ export default defineConfig({
   ],
   webServer: [
     {
+      // The Stripe stand-in; the billing test pays on its checkout page.
+      command: 'pnpm --filter @bookeasy/pay-sandbox start',
+      url: 'http://localhost:8026/sandbox/version',
+      cwd: '../..',
+      reuseExistingServer: !isCI,
+      timeout: 30_000,
+    },
+    {
       command: 'pnpm --filter @bookeasy/api start',
       url: 'http://localhost:4000/health/ready',
       cwd: '../..',
