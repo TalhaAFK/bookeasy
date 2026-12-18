@@ -88,6 +88,43 @@ function route(sandbox: Sandbox, method: string, path: string, params: FormObjec
       return publicView(createCheckout(sandbox, params));
     case 'GET checkout/sessions/:id':
       return publicView(sandbox.checkoutSession(id!));
+    case 'POST checkout/sessions/:id/expire':
+      return publicView(sandbox.expireCheckout(id!));
+
+    case 'POST accounts':
+      return sandbox.createAccount({
+        email: str(params.email),
+        name: str(obj(params.business_profile).name),
+        metadata: metadata(params.metadata),
+      });
+    case 'GET accounts/:id':
+      return sandbox.account(id!);
+    case 'POST account_links': {
+      const account = str(params.account);
+      const returnUrl = str(params.return_url);
+      const refreshUrl = str(params.refresh_url);
+      if (!account) throw required('account');
+      if (!returnUrl) throw required('return_url');
+      if (!refreshUrl) throw required('refresh_url');
+      return sandbox.createAccountLink({ account, returnUrl, refreshUrl });
+    }
+
+    case 'GET payment_intents/:id':
+      return sandbox.paymentIntent(id!);
+    case 'POST refunds': {
+      const paymentIntent = str(params.payment_intent);
+      if (!paymentIntent) throw required('payment_intent');
+      if (str(params.amount)) {
+        throw new StripeError(400, 'The sandbox only does full refunds; leave out amount.', {
+          param: 'amount',
+        });
+      }
+      return sandbox.createRefund({
+        paymentIntent,
+        reason: str(params.reason),
+        metadata: metadata(params.metadata),
+      });
+    }
     case 'POST billing_portal/sessions': {
       const customer = str(params.customer);
       if (!customer) throw required('customer');
@@ -137,8 +174,12 @@ function route(sandbox: Sandbox, method: string, path: string, params: FormObjec
 }
 
 function createCheckout(sandbox: Sandbox, params: FormObject) {
-  if (str(params.mode) !== 'subscription') {
-    throw new StripeError(400, 'The sandbox only supports mode=subscription.', { param: 'mode' });
+  const mode = str(params.mode);
+  if (mode === 'payment') return createPaymentCheckout(sandbox, params);
+  if (mode !== 'subscription') {
+    throw new StripeError(400, 'The sandbox supports mode=subscription and mode=payment.', {
+      param: 'mode',
+    });
   }
   const item = obj(list(params.line_items)[0]);
   const priceId = str(item.price);
@@ -154,6 +195,45 @@ function createCheckout(sandbox: Sandbox, params: FormObject) {
     cancelUrl: str(params.cancel_url),
     metadata: metadata(params.metadata),
     subscriptionMetadata: metadata(obj(params.subscription_data).metadata),
+  });
+}
+
+/** One line item with inline price_data, as BookEasy sends for a booking. */
+function createPaymentCheckout(sandbox: Sandbox, params: FormObject) {
+  const items = list(params.line_items);
+  if (items.length !== 1) {
+    throw new StripeError(400, 'The sandbox supports exactly one line item in payment mode.', {
+      param: 'line_items',
+    });
+  }
+  const item = obj(items[0]);
+  const priceData = obj(item.price_data);
+  const currency = str(priceData.currency);
+  const amount = Number(str(priceData.unit_amount));
+  const name = str(obj(priceData.product_data).name);
+  if (!currency) throw required('line_items[0][price_data][currency]');
+  if (!Number.isInteger(amount) || amount < 1) {
+    throw new StripeError(400, 'unit_amount must be a positive whole number of minor units.', {
+      param: 'line_items[0][price_data][unit_amount]',
+    });
+  }
+  if (!name) throw required('line_items[0][price_data][product_data][name]');
+  const quantity = Number(str(item.quantity) ?? 1);
+  const successUrl = str(params.success_url);
+  if (!successUrl) throw required('success_url');
+  const intent = obj(params.payment_intent_data);
+  const expiresAt = str(params.expires_at);
+  return sandbox.createPaymentCheckout({
+    customerEmail: str(params.customer_email),
+    name,
+    amount: amount * (Number.isInteger(quantity) && quantity > 0 ? quantity : 1),
+    currency: currency.toLowerCase(),
+    destination: str(obj(intent.transfer_data).destination),
+    paymentMetadata: metadata(intent.metadata),
+    metadata: metadata(params.metadata),
+    successUrl,
+    cancelUrl: str(params.cancel_url),
+    expiresAt: expiresAt ? Number(expiresAt) : undefined,
   });
 }
 

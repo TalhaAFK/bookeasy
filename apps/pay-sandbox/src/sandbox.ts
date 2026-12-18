@@ -2,7 +2,11 @@ import { checkCard, DECLINE_MESSAGES, TEST_CARDS, type CardInput, type TestCard 
 import {
   newId,
   now,
+  type Account,
+  type AccountLink,
   type Charge,
+  type PaymentIntent,
+  type Refund,
   type CheckoutSession,
   type Customer,
   type EventRecord,
@@ -136,6 +140,7 @@ export class Sandbox {
         client_reference_id: input.clientReferenceId ?? null,
         metadata: input.metadata,
         subscription: null,
+        payment_intent: null,
         success_url: input.successUrl,
         cancel_url: input.cancelUrl ?? null,
         url: `${this.config.publicUrl}/checkout/${id}`,
@@ -144,10 +149,226 @@ export class Sandbox {
         created: now(),
         expires_at: now() + 24 * 3600,
         livemode: false,
-        sandbox: { priceId: price.id, subscriptionMetadata: input.subscriptionMetadata },
+        sandbox: {
+          kind: 'subscription',
+          priceId: price.id,
+          subscriptionMetadata: input.subscriptionMetadata,
+        },
       };
       state.checkoutSessions[id] = session;
       return session;
+    });
+  }
+
+  /** Checkout in "payment" mode: one card payment, optionally paid out to a connected account. */
+  createPaymentCheckout(input: {
+    customerEmail?: string;
+    name: string;
+    amount: number;
+    currency: string;
+    destination?: string;
+    paymentMetadata: Record<string, string>;
+    metadata: Record<string, string>;
+    successUrl: string;
+    cancelUrl?: string;
+    expiresAt?: number;
+  }): CheckoutSession {
+    if (input.destination) this.account(input.destination);
+    const created = now();
+    const expiresAt = input.expiresAt ?? created + 24 * 3600;
+    // Stripe's rule: between 30 minutes and 24 hours from now (a little slack for clocks).
+    if (expiresAt < created + 30 * 60 - 120 || expiresAt > created + 24 * 3600) {
+      throw new StripeError(400, 'expires_at must be between 30 minutes and 24 hours from now.', {
+        param: 'expires_at',
+      });
+    }
+    return this.store.change((state) => {
+      const id = newId('cs_test', 58);
+      const session: CheckoutSession = {
+        id,
+        object: 'checkout.session',
+        mode: 'payment',
+        status: 'open',
+        payment_status: 'unpaid',
+        customer: null,
+        customer_email: input.customerEmail ?? null,
+        client_reference_id: null,
+        metadata: input.metadata,
+        subscription: null,
+        payment_intent: null,
+        success_url: input.successUrl,
+        cancel_url: input.cancelUrl ?? null,
+        url: `${this.config.publicUrl}/checkout/${id}`,
+        amount_total: input.amount,
+        currency: input.currency,
+        created,
+        expires_at: expiresAt,
+        livemode: false,
+        sandbox: {
+          kind: 'payment',
+          name: input.name,
+          destination: input.destination ?? null,
+          paymentMetadata: input.paymentMetadata,
+        },
+      };
+      state.checkoutSessions[id] = session;
+      return session;
+    });
+  }
+
+  /** POST /v1/checkout/sessions/:id/expire, or the clock running out. */
+  expireCheckout(id: string): CheckoutSession {
+    const session = this.checkoutSession(id);
+    if (session.status !== 'open') {
+      throw new StripeError(
+        400,
+        `Only open Checkout Sessions can be expired (this one is ${session.status}).`,
+      );
+    }
+    return this.store.change(() => {
+      session.status = 'expired';
+      session.url = null;
+      this.emit('checkout.session.expired', session);
+      return session;
+    });
+  }
+
+  /** Expires open checkouts past their time, as Stripe does on its own. */
+  expireDue(): void {
+    for (const session of Object.values(this.state.checkoutSessions)) {
+      if (session.status === 'open' && session.expires_at < now()) this.checkoutSession(session.id);
+    }
+  }
+
+  // --- Connected accounts (the businesses customers pay) ---------------------------------
+
+  account(id: string): Account {
+    const account = this.state.accounts[id];
+    if (!account) throw StripeError.missing('account', id, 'account');
+    return account;
+  }
+
+  createAccount(input: {
+    email?: string;
+    name?: string;
+    metadata?: Record<string, string>;
+  }): Account {
+    return this.store.change((state) => {
+      const account: Account = {
+        id: newId('acct', 16),
+        object: 'account',
+        type: 'express',
+        email: input.email ?? null,
+        business_profile: { name: input.name ?? null },
+        metadata: input.metadata ?? {},
+        charges_enabled: false,
+        payouts_enabled: false,
+        details_submitted: false,
+        created: now(),
+        livemode: false,
+      };
+      state.accounts[account.id] = account;
+      return account;
+    });
+  }
+
+  createAccountLink(input: { account: string; returnUrl: string; refreshUrl: string }) {
+    this.account(input.account);
+    return this.store.change((state) => {
+      const link: AccountLink = {
+        id: newId('acctlink', 20),
+        account: input.account,
+        return_url: input.returnUrl,
+        refresh_url: input.refreshUrl,
+        expires_at: now() + 300,
+        used: false,
+      };
+      state.accountLinks[link.id] = link;
+      return {
+        object: 'account_link' as const,
+        created: now(),
+        expires_at: link.expires_at,
+        url: `${this.config.publicUrl}/connect/${link.id}`,
+      };
+    });
+  }
+
+  /** The onboarding page for a link, or null if it was used or is too old (Stripe: refresh_url). */
+  accountLink(id: string): AccountLink | null {
+    const link = this.state.accountLinks[id];
+    return link && !link.used && link.expires_at >= now() ? link : null;
+  }
+
+  /** The business finished the (simulated) onboarding form. */
+  completeOnboarding(linkId: string, input: { name: string; email: string }): string {
+    const link = this.accountLink(linkId);
+    if (!link)
+      throw new StripeError(400, 'This onboarding link has expired. Start again from BookEasy.');
+    const account = this.account(link.account);
+    return this.store.change(() => {
+      link.used = true;
+      const previous = { charges_enabled: account.charges_enabled };
+      account.business_profile.name = input.name || account.business_profile.name;
+      account.email = input.email || account.email;
+      account.charges_enabled = true;
+      account.payouts_enabled = true;
+      account.details_submitted = true;
+      this.emit('account.updated', account, previous);
+      return link.return_url;
+    });
+  }
+
+  /** Dashboard "Disable": the account can no longer take payments. */
+  disableAccount(id: string): Account {
+    const account = this.account(id);
+    return this.store.change(() => {
+      const previous = { charges_enabled: account.charges_enabled };
+      account.charges_enabled = false;
+      account.payouts_enabled = false;
+      this.emit('account.updated', account, previous);
+      return account;
+    });
+  }
+
+  paymentIntent(id: string): PaymentIntent {
+    const pi = this.state.paymentIntents[id];
+    if (!pi) throw StripeError.missing('payment_intent', id, 'payment_intent');
+    return pi;
+  }
+
+  /** Refunds a one-off card payment in full; reverse_transfer takes it back from the business. */
+  createRefund(input: {
+    paymentIntent: string;
+    reason?: string;
+    metadata?: Record<string, string>;
+  }): Refund {
+    const pi = this.paymentIntent(input.paymentIntent);
+    const charge = this.state.charges[pi.latest_charge]!;
+    if (charge.refunded) {
+      throw new StripeError(400, `Charge ${charge.id} has already been refunded.`, {
+        code: 'charge_already_refunded',
+      });
+    }
+    return this.store.change((state) => {
+      const refund: Refund = {
+        id: newId('re', 24),
+        object: 'refund',
+        amount: charge.amount,
+        currency: charge.currency,
+        charge: charge.id,
+        payment_intent: pi.id,
+        status: 'succeeded',
+        reason: input.reason ?? null,
+        metadata: input.metadata ?? {},
+        created: now(),
+        livemode: false,
+      };
+      state.refunds[refund.id] = refund;
+      charge.refunded = true;
+      charge.amount_refunded = charge.amount;
+      this.emit('refund.created', refund);
+      this.emit('charge.refunded', charge);
+      return refund;
     });
   }
 
@@ -174,13 +395,17 @@ export class Sandbox {
         message: 'This checkout page has expired or was already paid.',
       };
     }
-    const email = session.customer ? this.customer(session.customer).email : form.email.trim();
+    const email = session.customer
+      ? this.customer(session.customer).email
+      : form.email.trim() || session.customer_email;
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return { ok: false, field: 'email', message: 'Your email address is invalid.' };
     }
     const check = checkCard(form);
     if (!check.ok) return check;
-    const price = this.price(session.sandbox.priceId);
+    if (session.sandbox.kind === 'payment') return this.payOnce(session, email, check.card);
+    const plan = session.sandbox;
+    const price = this.price(plan.priceId);
 
     return this.store.change(() => {
       const customer = session.customer
@@ -194,8 +419,8 @@ export class Sandbox {
           card: check.card,
           amount: price.unit_amount,
           currency: price.currency,
-          invoice: '',
-          paymentMethod: '',
+          invoice: null,
+          paymentMethod: null,
           failure: decline,
           description: `Checkout for ${price.nickname}`,
         });
@@ -217,7 +442,7 @@ export class Sandbox {
         start_date: start,
         default_payment_method: pm.id,
         latest_invoice: null,
-        metadata: session.sandbox.subscriptionMetadata,
+        metadata: plan.subscriptionMetadata,
         items: { object: 'list', data: [], has_more: false, url: '' },
         currency: price.currency,
         livemode: false,
@@ -257,6 +482,62 @@ export class Sandbox {
       this.emit('invoice.finalized', invoice);
       this.emit('invoice.paid', invoice);
       this.emit('invoice.payment_succeeded', invoice);
+      this.emit('checkout.session.completed', session);
+      return {
+        ok: true,
+        redirect: session.success_url.replace('{CHECKOUT_SESSION_ID}', session.id),
+      };
+    });
+  }
+
+  /** A one-off payment (a customer paying a business for a booking). */
+  private payOnce(session: CheckoutSession, email: string, card: TestCard): PayResult {
+    if (session.sandbox.kind !== 'payment') throw new Error('not a payment checkout');
+    const { name, destination, paymentMetadata } = session.sandbox;
+    if (destination && !this.account(destination).charges_enabled) {
+      return {
+        ok: false,
+        field: 'form',
+        message: 'This business can’t take card payments right now. Please pay at the business.',
+      };
+    }
+    return this.store.change((state) => {
+      const decline = declineMessage(card, 'first');
+      const charge = this.recordCharge({
+        customer: null,
+        card,
+        amount: session.amount_total,
+        currency: session.currency,
+        invoice: null,
+        paymentMethod: null,
+        destination,
+        failure: decline,
+        description: name,
+      });
+      if (decline) return { ok: false, field: 'number', message: decline };
+
+      const pi: PaymentIntent = {
+        id: newId('pi', 24),
+        object: 'payment_intent',
+        amount: session.amount_total,
+        amount_received: session.amount_total,
+        currency: session.currency,
+        status: 'succeeded',
+        description: name,
+        latest_charge: charge.id,
+        transfer_data: destination ? { destination } : null,
+        metadata: paymentMetadata,
+        created: now(),
+        livemode: false,
+      };
+      state.paymentIntents[pi.id] = pi;
+      charge.payment_intent = pi.id;
+      session.status = 'complete';
+      session.payment_status = 'paid';
+      session.customer_email = email;
+      session.payment_intent = pi.id;
+      session.url = null;
+      this.emit('payment_intent.succeeded', pi);
       this.emit('checkout.session.completed', session);
       return {
         ok: true,
@@ -519,15 +800,16 @@ export class Sandbox {
   }
 
   private recordCharge(input: {
-    customer: Customer;
+    customer: Customer | null;
     card: TestCard;
     amount: number;
     currency: string;
-    invoice: string;
-    paymentMethod: string;
+    invoice: string | null;
+    paymentMethod: string | null;
+    destination?: string | null;
     failure: string | null;
     description: string;
-  }): void {
+  }): Charge {
     const charge: Charge = {
       id: newId('ch', 24),
       object: 'charge',
@@ -535,9 +817,13 @@ export class Sandbox {
       currency: input.currency,
       status: input.failure ? 'failed' : 'succeeded',
       failure_message: input.failure,
-      customer: input.customer.id,
+      customer: input.customer?.id ?? null,
       invoice: input.invoice,
+      payment_intent: null,
       payment_method: input.paymentMethod,
+      destination: input.destination ?? null,
+      refunded: false,
+      amount_refunded: 0,
       card: { brand: input.card.brand, last4: input.card.number.slice(-4) },
       description: input.description,
       created: now(),
@@ -545,6 +831,7 @@ export class Sandbox {
     };
     this.state.charges[charge.id] = charge;
     this.emit(input.failure ? 'charge.failed' : 'charge.succeeded', charge);
+    return charge;
   }
 
   /** Records an event (with a copy of the object as it is now) and queues its delivery. */

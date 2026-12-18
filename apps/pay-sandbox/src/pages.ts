@@ -1,6 +1,7 @@
 import { TEST_CARDS } from './cards.ts';
 import type { Sandbox } from './sandbox.ts';
 import type {
+  AccountLink,
   CheckoutSession,
   Customer,
   EventRecord,
@@ -72,7 +73,7 @@ function layout(
   options: { nav?: boolean; refresh?: number } = {},
 ): string {
   const nav = options.nav
-    ? `<nav><a href="/#payments">Payments</a><a href="/#subscriptions">Subscriptions</a><a href="/#customers">Customers</a><a href="/#events">Webhooks</a><a href="/#cards">Test cards</a><a href="/#setup">Setup</a></nav>`
+    ? `<nav><a href="/#payments">Payments</a><a href="/#checkouts">Open checkouts</a><a href="/#accounts">Businesses</a><a href="/#subscriptions">Subscriptions</a><a href="/#customers">Customers</a><a href="/#events">Webhooks</a><a href="/#cards">Test cards</a><a href="/#setup">Setup</a></nav>`
     : '';
   // The dashboard reloads by itself when something changes (a payment, a webhook delivery).
   const live =
@@ -97,10 +98,18 @@ function statusBadge(status: string): string {
   return `<span class="badge ${tone}">${esc(status.replace('_', ' '))}</span>`;
 }
 
-function customerLabel(sandbox: Sandbox, id: string): string {
+function customerLabel(sandbox: Sandbox, id: string | null, email?: string | null): string {
+  if (!id) return email ? esc(email) : '<span class="muted">Guest</span>';
   const c = sandbox.state.customers[id];
   if (!c) return `<code>${esc(id)}</code>`;
   return `${esc(c.name ?? c.email ?? id)}<div class="muted small">${esc(c.email ?? '')}</div>`;
+}
+
+/** Who received the money: BookEasy itself (plans) or a business (customers paying for bookings). */
+function payee(sandbox: Sandbox, destination: string | null | undefined): string {
+  if (!destination) return '<span class="muted small">BookEasy</span>';
+  const account = sandbox.state.accounts[destination];
+  return `${esc(account?.business_profile.name ?? 'Business')}<div class="muted small"><code>${esc(destination)}</code></div>`;
 }
 
 function deliveryBadge(record: EventRecord): string {
@@ -122,23 +131,65 @@ export function dashboardPage(
   // Newest first. Records keep the order they were made in; times only have 1 s precision.
   const events = Object.values(s.events).reverse();
   const collected = charges.filter((c) => c.status === 'succeeded');
+  const toBookEasy = collected.filter((c) => !c.destination && !c.refunded);
+  const toBusinesses = collected.filter((c) => c.destination && !c.refunded);
+  const refunded = collected.filter((c) => c.refunded);
   const currency = sandbox.config.prices[0]?.currency ?? 'usd';
+  const accounts = Object.values(s.accounts).reverse();
+  const openCheckouts = Object.values(s.checkoutSessions)
+    .filter((x) => x.status === 'open' && x.mode === 'payment')
+    .reverse();
+  // Customers pay businesses in the business's currency; one total per currency.
+  const totals = (list: typeof charges) => {
+    const by = new Map<string, number>();
+    for (const c of list) by.set(c.currency, (by.get(c.currency) ?? 0) + c.amount);
+    return by.size
+      ? [...by].map(([cur, minor]) => money(minor, cur)).join(' + ')
+      : money(0, currency);
+  };
   const failedHooks = events.filter((e) => {
     const last = e.deliveries.at(-1);
     return last && !(last.status && last.status < 300);
   }).length;
 
   const paymentsTable = charges.length
-    ? `<table><tr><th>Amount</th><th>Status</th><th>Description</th><th>Customer</th><th>Card</th><th>Date</th></tr>${charges
-        .map(
-          (
-            c,
-          ) => `<tr><td><b>${money(c.amount, c.currency)}</b></td><td>${statusBadge(c.status)}${c.failure_message ? `<div class="small" style="color:#991b1b">${esc(c.failure_message)}</div>` : ''}</td>
-<td>${esc(c.description)}<div class="muted small"><code>${esc(c.id)}</code></div></td><td>${customerLabel(sandbox, c.customer)}</td>
-<td>${esc(c.card.brand)} •••• ${esc(c.card.last4)}</td><td class="small">${dateTime(c.created)}</td></tr>`,
-        )
+    ? `<table><tr><th>Amount</th><th>Status</th><th>Description</th><th>Paid by</th><th>Paid to</th><th>Card</th><th>Date</th></tr>${charges
+        .map((c) => {
+          const pi = c.payment_intent ? s.paymentIntents[c.payment_intent] : undefined;
+          const session = pi
+            ? Object.values(s.checkoutSessions).find((x) => x.payment_intent === pi.id)
+            : undefined;
+          return `<tr><td><b>${money(c.amount, c.currency)}</b></td><td>${statusBadge(c.status)}${c.refunded ? ' <span class="badge info">refunded</span>' : ''}${c.failure_message ? `<div class="small" style="color:#991b1b">${esc(c.failure_message)}</div>` : ''}</td>
+<td>${esc(c.description)}<div class="muted small"><code>${esc(c.id)}</code></div></td><td>${customerLabel(sandbox, c.customer, session?.customer_email)}</td><td>${payee(sandbox, c.destination)}</td>
+<td>${esc(c.card.brand)} •••• ${esc(c.card.last4)}</td><td class="small">${dateTime(c.created)}</td></tr>`;
+        })
         .join('')}</table>`
-    : '<div class="empty">No payments yet. Upgrade a business to Pro in BookEasy (Dashboard → Billing) to see one here.</div>';
+    : '<div class="empty">No payments yet. Upgrade a business to Pro in BookEasy (Dashboard → Billing), or book and pay by card on a business that takes card payments.</div>';
+
+  const checkoutsTable = openCheckouts.length
+    ? `<table><tr><th>Payment</th><th>For</th><th>Paid to</th><th>Expires</th><th></th></tr>${openCheckouts
+        .map((x) => {
+          const plan = x.sandbox.kind === 'payment' ? x.sandbox : null;
+          return `<tr><td><b>${money(x.amount_total, x.currency)}</b><div class="muted small"><code>${esc(x.id.slice(0, 24))}…</code></div></td>
+<td>${esc(plan?.name ?? '')}<div class="muted small">${esc(x.customer_email ?? '')}</div></td><td>${payee(sandbox, plan?.destination)}</td>
+<td class="small">${dateTime(x.expires_at)}</td>
+<td><div class="actions"><a class="button" href="/checkout/${esc(x.id)}">Open</a><form class="inline" method="post" action="/sandbox/checkouts/${esc(x.id)}/expire"><button title="Pretend the customer never paid: BookEasy releases the time slot">Expire now</button></form></div></td></tr>`;
+        })
+        .join('')}</table>`
+    : '<div class="empty">No checkouts waiting. When a customer chooses to pay by card, their checkout waits here until they pay or it expires.</div>';
+
+  const accountsTable = accounts.length
+    ? `<table><tr><th>Business</th><th>Status</th><th>Received</th><th>Created</th><th></th></tr>${accounts
+        .map((a) => {
+          const paid = collected.filter((c) => c.destination === a.id && !c.refunded);
+          return `<tr><td>${esc(a.business_profile.name ?? '—')}<div class="muted small">${esc(a.email ?? '')} · <code>${esc(a.id)}</code></div></td>
+<td>${a.charges_enabled ? '<span class="badge ok">taking payments</span>' : a.details_submitted ? '<span class="badge bad">disabled</span>' : '<span class="badge warn">onboarding not finished</span>'}</td>
+<td>${paid.length ? totals(paid) : '—'}<div class="muted small">${paid.length} payment${paid.length === 1 ? '' : 's'}</div></td>
+<td class="small">${dateTime(a.created)}</td>
+<td>${a.charges_enabled ? `<form class="inline" method="post" action="/sandbox/accounts/${esc(a.id)}/disable" onsubmit="return confirm('Stop this business taking card payments? BookEasy turns card payments off for it.')"><button class="danger">Disable</button></form>` : ''}</td></tr>`;
+        })
+        .join('')}</table>`
+    : '<div class="empty">No business has set up card payments yet. In BookEasy: Dashboard → Settings → Card payments.</div>';
 
   const subsTable = subs.length
     ? `<table><tr><th>Customer</th><th>Plan</th><th>Status</th><th>Current period</th><th>Card</th><th>Actions</th></tr>${subs
@@ -201,15 +252,15 @@ export function dashboardPage(
   const body = `<main>
 <h1>Payments</h1><p class="muted">A local stand-in for Stripe. BookEasy talks to it with the real Stripe SDK; checkout, the billing portal and these records are simulated, and no card is ever charged.</p>
 <div class="stats">
-<div class="card stat"><span class="muted small">Collected</span><b>${money(
-    collected.reduce((sum, c) => sum + c.amount, 0),
-    currency,
-  )}</b><span class="small muted">${collected.length} successful payment${collected.length === 1 ? '' : 's'}</span></div>
+<div class="card stat"><span class="muted small">BookEasy plans</span><b>${totals(toBookEasy)}</b><span class="small muted">${toBookEasy.length} payment${toBookEasy.length === 1 ? '' : 's'}</span></div>
+<div class="card stat"><span class="muted small">Customers → businesses</span><b>${totals(toBusinesses)}</b><span class="small muted">${toBusinesses.length} payment${toBusinesses.length === 1 ? '' : 's'} · ${refunded.length} refunded</span></div>
 <div class="card stat"><span class="muted small">Active subscriptions</span><b>${subs.filter((x) => x.status === 'active').length}</b><span class="small muted">${subs.filter((x) => x.status === 'past_due').length} past due</span></div>
 <div class="card stat"><span class="muted small">Failed payments</span><b>${charges.length - collected.length}</b></div>
 <div class="card stat"><span class="muted small">Webhook problems</span><b>${failedHooks}</b><span class="small muted">of ${events.length} events</span></div>
 </div>
 <h2 id="payments">Payments</h2>${paymentsTable}
+<h2 id="checkouts">Open checkouts</h2><p class="muted small">Card payments customers started but haven't finished. BookEasy holds the time slot until the checkout is paid or expires (30 minutes).</p>${checkoutsTable}
+<h2 id="accounts">Businesses (connected accounts)</h2><p class="muted small">Each business that takes card payments has its own account; customers' payments go to it, not to BookEasy (Stripe Connect).</p>${accountsTable}
 <h2 id="subscriptions">Subscriptions</h2>
 <p class="muted small">"Simulate renewal" jumps to the end of the billing period: the card is charged for the next month (or the subscription ends, if the owner cancelled). With card •••• 0341 renewals fail: the first failure makes it past due, the second ends it.</p>${subsTable}
 <h2 id="customers">Customers</h2>${customersTable}
@@ -249,7 +300,6 @@ export function checkoutPage(
   form: CheckoutForm = {},
   error?: { field: string; message: string },
 ): string {
-  const price = sandbox.price(session.sandbox.priceId);
   const customer: Customer | undefined = session.customer
     ? sandbox.state.customers[session.customer]
     : undefined;
@@ -262,11 +312,34 @@ export function checkoutPage(
   const err = (field: string) =>
     error?.field === field ? `<div class="error" role="alert">${esc(error.message)}</div>` : '';
   const email = customer?.email ?? form.email ?? session.customer_email ?? '';
+  const amount = money(session.amount_total, session.currency);
+
+  let summary: string;
+  let button: string;
+  let terms: string;
+  if (session.sandbox.kind === 'payment') {
+    const destination = session.sandbox.destination
+      ? sandbox.state.accounts[session.sandbox.destination]
+      : undefined;
+    const business = destination?.business_profile.name ?? 'the business';
+    summary = `<p class="muted" style="margin-top:28px">Pay ${esc(business)}</p>
+<div class="price">${amount}</div>
+<p>${esc(session.sandbox.name)}</p>
+<p class="muted small">Your booking is held until ${esc(dateTime(session.expires_at))}. If it's cancelled in time, the payment is refunded to this card.</p>`;
+    button = `Pay ${amount}`;
+    terms = `You'll be charged ${amount} once (not really: this is the sandbox).`;
+  } else {
+    const price = sandbox.price(session.sandbox.priceId);
+    summary = `<p class="muted" style="margin-top:28px">Subscribe to ${esc(price.nickname)}</p>
+<div class="price">${amount} <span class="muted" style="font-size:16px;font-weight:400">per month</span></div>
+<p class="muted small">Unlimited online bookings and staff. Renews monthly; cancel any time in the billing portal.</p>`;
+    button = 'Subscribe';
+    terms = `By subscribing you agree to be charged ${amount} every month until you cancel (not really: this is the sandbox).`;
+  }
+
   const body = `<div class="pay"><section class="summary">
 ${session.cancel_url ? `<a href="${esc(session.cancel_url)}" class="small">← Back to BookEasy</a>` : ''}
-<p class="muted" style="margin-top:28px">Subscribe to ${esc(price.nickname)}</p>
-<div class="price">${money(price.unit_amount, price.currency)} <span class="muted" style="font-size:16px;font-weight:400">per month</span></div>
-<p class="muted small">Unlimited online bookings and staff. Renews monthly; cancel any time in the billing portal.</p>
+${summary}
 <h2>Test cards</h2>${testCardsTable()}
 </section><section class="form"><h1>Pay with card</h1>
 <div class="banner">Sandbox checkout. Use a test card from the list; nothing is charged.</div>
@@ -277,10 +350,27 @@ ${err('form')}
 <div class="row"><div><label for="expiry">Expiry (MM / YY)</label><input id="expiry" name="expiry" autocomplete="cc-exp" placeholder="12 / 34" value="${esc(form.expiry ?? '')}" required>${err('expiry')}</div>
 <div><label for="cvc">CVC</label><input id="cvc" name="cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" value="${esc(form.cvc ?? '')}" required>${err('cvc')}</div></div>
 <label for="name">Name on card</label><input id="name" name="name" autocomplete="cc-name" value="${esc(form.name ?? customer?.name ?? '')}">
-<button class="primary" type="submit">Subscribe</button>
-<p class="muted small" style="text-align:center">By subscribing you agree to be charged ${money(price.unit_amount, price.currency)} every month until you cancel (not really: this is the sandbox).</p>
+<button class="primary" type="submit">${esc(button)}</button>
+<p class="muted small" style="text-align:center">${esc(terms)}</p>
 </form></section></div>`;
   return layout('Checkout', body);
+}
+
+/** The simulated Stripe Connect onboarding a business goes through to take card payments. */
+export function onboardingPage(sandbox: Sandbox, link: AccountLink): string {
+  const account = sandbox.account(link.account);
+  const body = `<main style="max-width:620px"><div class="card">
+<h1>Set up payments for ${esc(account.business_profile.name ?? 'your business')}</h1>
+<p class="muted">With real Stripe, this is where the business enters its legal details and bank account so customers' card payments can be paid out to it. In the sandbox, confirm the details below and you're done.</p>
+<div class="banner">Sandbox onboarding: no identity checks, no bank details, nothing is paid out.</div>
+<form method="post">
+<label for="name">Business name</label><input id="name" name="name" value="${esc(account.business_profile.name ?? '')}" required>
+<label for="email">Email for payment notices</label><input id="email" name="email" type="email" value="${esc(account.email ?? '')}">
+<p><button class="primary" type="submit" style="width:100%;padding:12px;margin-top:12px">Agree and finish setup</button></p>
+</form>
+<p class="small"><a href="${esc(link.refresh_url)}">Not now, back to BookEasy</a></p>
+</div></main>`;
+  return layout('Set up payments', body);
 }
 
 export function portalPage(

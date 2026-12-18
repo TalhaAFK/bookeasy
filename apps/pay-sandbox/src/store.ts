@@ -43,10 +43,67 @@ export interface PaymentMethod {
   livemode: false;
 }
 
+/** A business's own payment account (Stripe Connect): customers' payments are paid out to it. */
+export interface Account {
+  id: string;
+  object: 'account';
+  type: 'express';
+  email: string | null;
+  business_profile: { name: string | null };
+  metadata: Record<string, string>;
+  /** True once onboarding is finished: the account can take payments. */
+  charges_enabled: boolean;
+  payouts_enabled: boolean;
+  details_submitted: boolean;
+  created: number;
+  livemode: false;
+}
+
+/** A one-time link to the onboarding page for an account. */
+export interface AccountLink {
+  id: string;
+  account: string;
+  return_url: string;
+  refresh_url: string;
+  expires_at: number;
+  used: boolean;
+}
+
+/** A one-off card payment (Checkout in "payment" mode). */
+export interface PaymentIntent {
+  id: string;
+  object: 'payment_intent';
+  amount: number;
+  amount_received: number;
+  currency: string;
+  status: 'succeeded';
+  description: string;
+  latest_charge: string;
+  /** Destination charge: the money goes to this connected account. */
+  transfer_data: { destination: string } | null;
+  metadata: Record<string, string>;
+  created: number;
+  livemode: false;
+}
+
+export interface Refund {
+  id: string;
+  object: 'refund';
+  amount: number;
+  currency: string;
+  charge: string;
+  payment_intent: string;
+  status: 'succeeded';
+  reason: string | null;
+  metadata: Record<string, string>;
+  created: number;
+  livemode: false;
+}
+
 export interface CheckoutSession {
   id: string;
   object: 'checkout.session';
-  mode: 'subscription';
+  mode: 'subscription' | 'payment';
   status: 'open' | 'complete' | 'expired';
   payment_status: 'unpaid' | 'paid';
   customer: string | null;
@@ -54,6 +111,7 @@ export interface CheckoutSession {
   client_reference_id: string | null;
   metadata: Record<string, string>;
   subscription: string | null;
+  payment_intent: string | null;
   success_url: string;
   cancel_url: string | null;
   url: string | null;
@@ -62,8 +120,15 @@ export interface CheckoutSession {
   created: number;
   expires_at: number;
   livemode: false;
-  /** Not a Stripe field: what the session will subscribe to. */
-  sandbox: { priceId: string; subscriptionMetadata: Record<string, string> };
+  /** Not a Stripe field: what the session will subscribe to, or the one-off payment. */
+  sandbox:
+    | { kind: 'subscription'; priceId: string; subscriptionMetadata: Record<string, string> }
+    | {
+        kind: 'payment';
+        name: string;
+        destination: string | null;
+        paymentMetadata: Record<string, string>;
+      };
 }
 
 export interface PortalSession {
@@ -140,9 +205,14 @@ export interface Charge {
   currency: string;
   status: 'succeeded' | 'failed';
   failure_message: string | null;
-  customer: string;
-  invoice: string;
-  payment_method: string;
+  customer: string | null;
+  invoice: string | null;
+  payment_intent: string | null;
+  payment_method: string | null;
+  /** The connected account the money went to (customer payments to a business). */
+  destination: string | null;
+  refunded: boolean;
+  amount_refunded: number;
   card: { brand: string; last4: string };
   description: string;
   created: number;
@@ -181,6 +251,10 @@ export interface State {
   subscriptions: Record<string, Subscription>;
   invoices: Record<string, Invoice>;
   charges: Record<string, Charge>;
+  accounts: Record<string, Account>;
+  accountLinks: Record<string, AccountLink>;
+  paymentIntents: Record<string, PaymentIntent>;
+  refunds: Record<string, Refund>;
   events: Record<string, EventRecord>;
   /** Replays of POSTs that carried an Idempotency-Key, as Stripe does for 24 hours. */
   idempotency: Record<string, { status: number; body: unknown; at: number }>;
@@ -197,6 +271,10 @@ const empty = (): State => ({
   subscriptions: {},
   invoices: {},
   charges: {},
+  accounts: {},
+  accountLinks: {},
+  paymentIntents: {},
+  refunds: {},
   events: {},
   idempotency: {},
   invoiceCount: 0,

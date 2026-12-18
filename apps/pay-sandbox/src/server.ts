@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { checkoutPage, dashboardPage, notFoundPage, portalPage } from './pages.ts';
+import { checkoutPage, dashboardPage, notFoundPage, onboardingPage, portalPage } from './pages.ts';
 import { Sandbox, StripeError } from './sandbox.ts';
 import { handleApi } from './stripe-api.ts';
 import { now, Store, type Price } from './store.ts';
@@ -54,7 +54,19 @@ export function createSandbox(options: SandboxOptions): { server: Server; sandbo
         if (!res.headersSent) send(res, 500, 'text/plain', 'Sandbox error');
       });
   });
-  server.on('close', () => webhooks.stop());
+  // Stripe expires unpaid checkouts on its own; so does the sandbox (BookEasy then frees the slot).
+  const expiry = setInterval(() => {
+    try {
+      sandbox.expireDue();
+    } catch (error) {
+      console.error(error);
+    }
+  }, 15_000);
+  expiry.unref();
+  server.on('close', () => {
+    clearInterval(expiry);
+    webhooks.stop();
+  });
   return { server, sandbox };
 }
 
@@ -110,6 +122,18 @@ function handle(
         ? send(res, 200, 'application/json', JSON.stringify(sandbox.subscription(m[1]!)))
         : redirect('/#subscriptions');
     }
+    m = /^\/sandbox\/checkouts\/([\w-]+)\/expire$/.exec(path);
+    if (m && method === 'POST') {
+      sandbox.expireCheckout(m[1]!);
+      return wantsJson(req)
+        ? send(res, 200, 'application/json', JSON.stringify(sandbox.checkoutSession(m[1]!)))
+        : redirect('/#checkouts');
+    }
+    m = /^\/sandbox\/accounts\/([\w-]+)\/disable$/.exec(path);
+    if (m && method === 'POST') {
+      sandbox.disableAccount(m[1]!);
+      return redirect('/#accounts');
+    }
     m = /^\/sandbox\/events\/([\w-]+)\/resend$/.exec(path);
     if (m && method === 'POST') {
       sandbox.resend(m[1]!);
@@ -130,6 +154,23 @@ function handle(
       });
       if (result.ok) return redirect(result.redirect);
       return html(402, checkoutPage(sandbox, session, form, result));
+    }
+
+    // --- Connect onboarding (a business setting up card payments)
+    m = /^\/connect\/([\w-]+)$/.exec(path);
+    if (m) {
+      const link = sandbox.accountLink(m[1]!);
+      const stored = sandbox.state.accountLinks[m[1]!];
+      // Like Stripe: a used or expired link sends the business to refresh_url for a new one.
+      if (!link) {
+        return stored
+          ? redirect(stored.refresh_url)
+          : html(404, notFoundPage('This setup link is not valid. Start again from BookEasy.'));
+      }
+      if (method === 'GET') return html(200, onboardingPage(sandbox, link));
+      return redirect(
+        sandbox.completeOnboarding(link.id, { name: form.name ?? '', email: form.email ?? '' }),
+      );
     }
 
     // --- Billing portal
