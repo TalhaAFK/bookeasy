@@ -2,7 +2,7 @@
 #
 # Starts BookEasy locally, keeping all your data.
 #
-#   ./run.sh          (re)start web + API with your existing data (Ctrl+C to stop)
+#   ./run.sh          (re)start web, API and payments sandbox with your existing data (Ctrl+C to stop)
 #   ./run.sh --reset  wipe the local database, reload the demo data, then start
 #
 # A normal run stops any running app servers, starts Postgres/Redis/Mailpit, applies new
@@ -28,10 +28,14 @@ export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 if [[ ! -f .env ]]; then
   step "Creating .env from .env.example"
   cp .env.example .env
+elif ! grep -q '^STRIPE_' .env; then
+  # .env files made before billing existed: add the payments sandbox settings.
+  step "Adding the billing settings (payments sandbox) to .env"
+  sed -n '/^# --- Billing/,/^FREE_PLAN_MONTHLY_BOOKINGS/p' .env.example | { echo; cat; } >> .env
 fi
 
-step "Stopping anything running on the app ports (3000 web, 4000 API)"
-for port in 3000 4000; do
+step "Stopping anything running on the app ports (3000 web, 4000 API, 8026 payments sandbox)"
+for port in 3000 4000 8026; do
   pids=$(ss -ltnpH "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u || true)
   if [[ -n "$pids" ]]; then
     echo "  port $port: stopping process $pids"
@@ -50,9 +54,10 @@ if $RESET; then
   pnpm --filter @bookeasy/api exec prisma migrate reset --force
   step "Loading the demo data"
   pnpm --filter @bookeasy/api db:seed
-  step "Emptying Redis and the Mailpit inbox"
+  step "Emptying Redis, the Mailpit inbox and the payments sandbox"
   docker compose exec -T redis redis-cli FLUSHALL >/dev/null
   curl -fsS -X DELETE http://localhost:8025/api/v1/messages >/dev/null || echo "  (Mailpit inbox not reachable; skipped)"
+  rm -f apps/pay-sandbox/.data/state.json
 else
   step "Applying new database migrations, if any (your data is kept)"
   pnpm --filter @bookeasy/api db:deploy
@@ -81,9 +86,10 @@ cat <<'EOF'
   Booking page  http://localhost:3000/b/glow-salon
   API docs      http://localhost:4000/api/docs
   Email inbox   http://localhost:8025
+  Payments      http://localhost:8026   (simulated Stripe; test card 4242 4242 4242 4242)
 
 Start over with fresh demo data at any time: ./run.sh --reset
 EOF
 
-step "Starting web + API in watch mode (Ctrl+C to stop)"
+step "Starting web, API and the payments sandbox in watch mode (Ctrl+C to stop)"
 exec pnpm dev

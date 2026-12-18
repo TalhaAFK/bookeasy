@@ -88,6 +88,12 @@ jobs:
       REDIS_URL: redis://localhost:6379
       JWT_ACCESS_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
       API_INTERNAL_URL: http://localhost:4000
+      # Payments go to the payments sandbox (a Stripe stand-in) that Playwright starts.
+      STRIPE_API_URL: http://localhost:8026
+      STRIPE_SECRET_KEY: sk_test_ci
+      STRIPE_WEBHOOK_SECRET: whsec_ci_only
+      STRIPE_PRICE_PRO: price_ci_pro
+      PAY_SANDBOX_DATA: memory
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
