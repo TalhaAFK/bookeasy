@@ -208,7 +208,8 @@ Stripe's own test cards), then switch the same values to live keys when you go l
 3. Webhooks: in production, add an endpoint `https://<your API>/api/v1/webhooks/stripe` under
    **Developers → Webhooks** with the events `checkout.session.completed`,
    `customer.subscription.created`, `customer.subscription.updated`,
-   `customer.subscription.deleted` and `invoice.payment_failed`, and copy its signing secret.
+   `customer.subscription.deleted` and `invoice.payment_failed` (plus `checkout.session.expired`
+   and `account.updated` for customer card payments), and copy its signing secret.
    On a laptop, run `stripe listen --forward-to localhost:4000/api/v1/webhooks/stripe` (the
    Stripe CLI) and use the `whsec_…` it prints.
 4. Turn on the **customer portal** in Stripe's settings (Billing → Customer portal).
@@ -224,6 +225,38 @@ Stripe's own test cards), then switch the same values to live keys when you go l
 Businesses that subscribed in the sandbox have sandbox customer ids, which real Stripe doesn't
 know; reset the database (`./run.sh --reset`) when you switch. To turn billing off completely,
 leave `STRIPE_SECRET_KEY` empty: everyone stays on Free and Billing says payments aren't set up.
+
+## Customers paying businesses
+
+Every booking shows whether the customer has paid: **Unpaid**, **Paid** (with how: cash, card
+machine, bank transfer or card online) or **Refunded**. Staff record in-person payments with
+**Mark paid** on the booking (and can undo it); the bookings list filters by payment, and Stats
+shows money **collected** next to the revenue estimate.
+
+Each business picks how customers pay, in **Settings → Card payments**:
+
+| Setting             | Customers                                                            |
+| ------------------- | -------------------------------------------------------------------- |
+| Pay at the business | Book straight away and pay in person (the default)                   |
+| Customer chooses    | Pick "Pay now by card" or "Pay at the business" when booking         |
+| Card required       | Pay by card to book; the booking is confirmed once the payment is in |
+
+Card payments need a payment account first (**Set up card payments**). The money goes to the
+business's own account (Stripe Connect), not to BookEasy. A card booking holds its time for 30
+minutes while the customer pays; if they don't, the time is freed. Cancelling a booking paid by
+card refunds it; if a refund fails, the owner sees a **Refund** button to try again.
+
+Locally, it all runs in the payments sandbox (<http://localhost:8026>): **Set up card payments**
+opens a simulated onboarding page, the customer pays on the sandbox checkout with a test card, and
+the sandbox lists each business's account, every customer payment and refund, and checkouts still
+waiting to be paid (**Expire now** pretends the customer never paid).
+
+To try it: log in as `b1`, open **Settings**, click **Set up card payments**, finish the sandbox
+form, choose **Customer chooses**, then book on `/b/test-b1` with "Pay now by card".
+
+With real Stripe, also turn on **Connect** in the Stripe dashboard and add the webhook events
+`checkout.session.expired` and `account.updated`. Stripe Connect doesn't support businesses based
+in Pakistan; see [ADR 0012](docs/adr/0012-customer-payments.md).
 
 ## Data model
 

@@ -16,3 +16,4 @@ Format: [Michael Nygard's ADR template](https://cognitect.com/blog/2011/11/15/do
 | [0009](0009-booking-lifecycle-and-stats-definitions.md)   | Booking lifecycle in one table; stats with written-down definitions | Accepted |
 | [0010](0010-email-notifications.md)                       | Booking emails through a queue, over plain SMTP                     | Accepted |
 | [0011](0011-billing-with-stripe-and-a-local-sandbox.md)   | Billing with Stripe, and a local Stripe sandbox                     | Accepted |
+| [0012](0012-customer-payments.md)                         | Customers paying businesses: card when booking, or at the business  | Accepted |

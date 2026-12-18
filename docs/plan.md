@@ -12,6 +12,10 @@ Approved 2026-12-10. This is the living plan; decisions that change get an ADR i
 - **In progress:** M6 billing (`milestone-6`): Free/Pro plans and their limits, Stripe Checkout
   and portal, webhooks, and a local Stripe sandbox on :8026
   ([ADR 0011](adr/0011-billing-with-stripe-and-a-local-sandbox.md)).
+- **Experiment:** customers paying businesses (`customer-payments`, branched from `milestone-6`):
+  card when booking or pay at the business, paid/unpaid on every booking, refunds
+  ([ADR 0012](adr/0012-customer-payments.md)). Reverses "customer deposits" being out of scope if
+  it ships.
 - **Next:** M7 AI booking assistant.
 - **Before deploying:** remove the temporary test accounts (everything marked
   `TEMP(test-accounts)`).
