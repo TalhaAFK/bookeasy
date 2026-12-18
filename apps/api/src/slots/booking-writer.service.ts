@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { BookingSource } from '@bookeasy/shared';
+import { OnlineBookingLimitReached, PlanLimits } from '../billing/plan-limits.service';
 import { isOverlapViolation } from '../common/prisma-exception.filter';
 import type { Prisma } from '../generated/prisma/client';
 import { hashToken, ManageLinks, uuidv7 } from '../manage-links/manage-links.service';
@@ -35,12 +36,16 @@ export interface NewBooking {
  * requests can pass that check at the same moment. The database's exclusion constraint settles
  * the race (ADR 0008): the second insert fails, and we try the next staff member who was free
  * in the slot, so "any staff" bookings only fail when everyone is taken.
+ *
+ * Customers' bookings also count towards the business's plan (PlanLimits), in the same
+ * transaction, so a booking that fails doesn't use up the month's allowance.
  */
 @Injectable()
 export class BookingWriter {
   constructor(
     private readonly prisma: PrismaService,
     private readonly links: ManageLinks,
+    private readonly limits: PlanLimits,
   ) {}
 
   async insert(input: NewBooking): Promise<{ booking: BookingWithRelations; manageToken: string }> {
@@ -56,6 +61,8 @@ export class BookingWriter {
     for (const staffId of await this.leastBusyFirst(slot.staffIds, context)) {
       try {
         const booking = await this.prisma.$transaction(async (tx) => {
+          // Customers' bookings count towards the plan; the business's own never do.
+          if (input.source !== 'DASHBOARD') await this.limits.countOnlineBooking(tx, business);
           const customer = await input.customer(tx);
           return tx.booking.create({
             data: {
@@ -80,6 +87,9 @@ export class BookingWriter {
       } catch (error) {
         // Someone took this staff member's slot a moment ago; try the next free person.
         if (isOverlapViolation(error)) continue;
+        if (error instanceof OnlineBookingLimitReached) {
+          throw await this.limits.refuseOnlineBooking(business);
+        }
         throw error;
       }
     }

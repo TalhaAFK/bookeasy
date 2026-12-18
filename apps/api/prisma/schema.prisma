@@ -92,11 +92,14 @@ model Business {
   slotStepMinutes Int      @default(15) @map("slot_step_minutes")
   minLeadMinutes  Int      @default(60) @map("min_lead_minutes")
   maxAdvanceDays  Int      @default(60) @map("max_advance_days")
+  /// Set from the payment provider's webhooks (see Subscription); never by the owner directly.
   plan            Plan     @default(FREE)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  memberships Membership[]
+  subscription  Subscription?
+  usageCounters UsageCounter[]
+  memberships   Membership[]
   staff       StaffMember[]
   services    Service[]
   timeOff     TimeOff[]
@@ -272,4 +275,49 @@ model Booking {
   /// For the reminder sweeper, which looks across all businesses.
   @@index([startAt])
   @@map("bookings")
+}
+
+/// The business's billing record at Stripe (or the local payments sandbox, which speaks the same
+/// API). Stripe is the source of truth; this is a copy kept in step by webhooks, so pages and plan
+/// checks don't call Stripe. Created at the first checkout, one Stripe customer per business.
+model Subscription {
+  businessId           String    @id @map("business_id") @db.Uuid
+  stripeCustomerId     String    @unique @map("stripe_customer_id")
+  stripeSubscriptionId String?   @unique @map("stripe_subscription_id")
+  /// Stripe's subscription status (active, past_due, canceled, …); null before the first payment.
+  status               String?
+  priceId              String?   @map("price_id")
+  currentPeriodEnd     DateTime? @map("current_period_end") @db.Timestamptz(3)
+  cancelAtPeriodEnd    Boolean   @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
+
+/// Online bookings per business per calendar month (in the business's time zone). Incremented in
+/// the booking's own transaction with a conditional upsert, so the Free limit holds under races.
+model UsageCounter {
+  businessId      String    @map("business_id") @db.Uuid
+  /// "YYYY-MM"
+  period          String
+  onlineBookings  Int       @default(0) @map("online_bookings")
+  /// The owner was emailed that the limit turned a customer away (once per month).
+  limitNotifiedAt DateTime? @map("limit_notified_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, period])
+  @@map("usage_counters")
+}
+
+/// Webhook events already handled, so a redelivered event is acknowledged without side effects.
+model StripeEvent {
+  id          String   @id
+  type        String
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@map("stripe_events")
 }

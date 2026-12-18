@@ -202,8 +202,9 @@ async function main(): Promise<void> {
           email: inbox(spec.owner),
           listed: true,
           timezone: ZONE,
-          // Pro, so the staff limit of the Free plan never gets in the way of testing.
-          plan: 'PRO',
+          // Free, so upgrading can be tried with the payments sandbox (Dashboard → Billing).
+          // Their two staff stay; Free only stops adding more.
+          plan: 'FREE',
           memberships: {
             create: [
               { userId: owner.id, role: 'OWNER' },

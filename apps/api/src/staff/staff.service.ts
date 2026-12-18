@@ -16,6 +16,7 @@ import {
   type WorkingInterval,
 } from '@bookeasy/shared';
 import { PasswordService } from '../auth/password.service';
+import { PlanLimits } from '../billing/plan-limits.service';
 import type { BusinessContext } from '../businesses/business-access.guard';
 import { isUniqueViolation } from '../common/prisma-exception.filter';
 import type { Parsed } from '../common/zod';
@@ -30,6 +31,7 @@ export class StaffService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
+    private readonly limits: PlanLimits,
   ) {}
 
   async list(ctx: BusinessContext, includeInactive: boolean): Promise<StaffDto[]> {
@@ -48,6 +50,7 @@ export class StaffService {
   async create(ctx: BusinessContext, input: Parsed<typeof createStaffSchema>): Promise<StaffDto> {
     const { serviceIds, ...fields } = input;
     await this.assertServicesBelong(ctx.businessId, serviceIds);
+    await this.limits.assertCanAddStaff(ctx.businessId);
     const staff = await this.prisma.staffMember.create({
       data: {
         ...fields,
@@ -64,7 +67,8 @@ export class StaffService {
     staffId: string,
     input: Parsed<typeof updateStaffSchema>,
   ): Promise<StaffDto> {
-    await this.findOwned(ctx.businessId, staffId);
+    const existing = await this.findOwned(ctx.businessId, staffId);
+    if (input.isActive && !existing.isActive) await this.limits.assertCanAddStaff(ctx.businessId);
     const staff = await this.prisma.staffMember.update({
       where: { id: staffId },
       data: input,

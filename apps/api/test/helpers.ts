@@ -5,23 +5,30 @@ import request from 'supertest';
 import TestAgent from 'supertest/lib/agent';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { STRIPE } from '../src/billing/stripe.provider';
 import {
   MAIL_TRANSPORT,
   MemoryTransport,
   type MailMessage,
 } from '../src/notifications/mail-transport';
+import { FakeStripe } from './fake-stripe';
 
 export const API = '/api/v1';
 
 /** Emails "sent" by the app under test; nothing goes over SMTP. */
 export const outbox = new MemoryTransport();
 
+/** The payment provider the app under test talks to; nothing goes to Stripe. */
+export const stripe = new FakeStripe('price_integration_pro');
+
 export async function createTestApp(): Promise<NestExpressApplication> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MAIL_TRANSPORT)
     .useValue(outbox)
+    .overrideProvider(STRIPE)
+    .useValue(stripe.asClient())
     .compile();
-  const app = moduleRef.createNestApplication<NestExpressApplication>();
+  const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
   configureApp(app);
   await app.init();
   return app;

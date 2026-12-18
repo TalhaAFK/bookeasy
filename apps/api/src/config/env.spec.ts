@@ -29,6 +29,33 @@ describe('validateEnv', () => {
     });
   });
 
+  it('leaves billing off unless a Stripe key is set, and then needs the rest', () => {
+    const env = validateEnv({ ...valid, STRIPE_SECRET_KEY: '', STRIPE_API_URL: '' });
+    expect(env.STRIPE_SECRET_KEY).toBeUndefined();
+    expect(env.STRIPE_API_URL).toBeUndefined();
+    expect(env).toMatchObject({ FREE_PLAN_MAX_STAFF: 1, FREE_PLAN_MONTHLY_BOOKINGS: 50 });
+    expect(() => validateEnv({ ...valid, STRIPE_SECRET_KEY: 'sk_test_1' })).toThrow(
+      /STRIPE_WEBHOOK_SECRET[\s\S]*STRIPE_PRICE_PRO/,
+    );
+    expect(() => validateEnv({ ...valid, STRIPE_SECRET_KEY: 'pk_test_1' })).toThrow(
+      /STRIPE_SECRET_KEY/,
+    );
+  });
+
+  it('refuses live keys with a custom Stripe API URL in production', () => {
+    const stripe = {
+      STRIPE_SECRET_KEY: 'sk_live_1',
+      STRIPE_WEBHOOK_SECRET: 'whsec_1',
+      STRIPE_PRICE_PRO: 'price_1',
+      STRIPE_API_URL: 'http://localhost:8026',
+    };
+    expect(() => validateEnv({ ...valid, ...stripe, NODE_ENV: 'production' })).toThrow(
+      /STRIPE_API_URL/,
+    );
+    const test = { ...stripe, STRIPE_SECRET_KEY: 'sk_test_1', NODE_ENV: 'production' };
+    expect(validateEnv({ ...valid, ...test }).STRIPE_API_URL).toBe('http://localhost:8026');
+  });
+
   it('reads "false" as false, not as a non-empty string', () => {
     const env = validateEnv({ ...valid, SMTP_SECURE: 'true', EMAIL_WORKER: 'false' });
     expect(env.SMTP_SECURE).toBe(true);

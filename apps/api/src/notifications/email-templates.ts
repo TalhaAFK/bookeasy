@@ -1,5 +1,6 @@
 import { formatMoney } from '@bookeasy/shared';
 import { DateTime } from 'luxon';
+import type { BillingEmailEvent } from './notification-queue';
 
 /** Everything an email about one booking can mention. Pure data, so templates are unit-tested. */
 export interface BookingEmailView {
@@ -154,6 +155,88 @@ export function renderBusinessEmail(kind: BusinessEmailKind, v: BookingEmailView
     ...(v.notes ? ([['Notes', v.notes]] as [string, string][]) : []),
   ];
   return layout(copy, rows, { label: 'Open bookings', url: v.dashboardUrl }, v.business.name);
+}
+
+/** What an email about the business's plan can mention. */
+export interface BillingEmailView {
+  businessName: string;
+  /** e.g. "December 2026" */
+  monthLabel: string;
+  /** e.g. "1 January" */
+  nextMonthStart: string;
+  onlineBookings: number;
+  freeLimits: { maxStaff: number | null; maxOnlineBookingsPerMonth: number | null };
+  /** Next renewal of a Pro subscription, already formatted. */
+  renewsOn: string | null;
+  billingUrl: string;
+}
+
+export function renderBillingEmail(kind: BillingEmailEvent, v: BillingEmailView): RenderedEmail {
+  const bookings = v.freeLimits.maxOnlineBookingsPerMonth;
+  const staff = v.freeLimits.maxStaff;
+  const freeSummary = [
+    bookings === null ? null : `${bookings} online bookings a month`,
+    staff === null ? null : `${staff} staff member${staff === 1 ? '' : 's'}`,
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  const upgrade = { label: 'Upgrade to Pro', url: v.billingUrl };
+  switch (kind) {
+    case 'limit-reached':
+      return layout(
+        {
+          subject: `A customer couldn't book online: ${v.businessName} has used this month's bookings`,
+          heading: "You've used this month's online bookings",
+          intro: `A customer just tried to book online, but ${v.businessName} has used all ${bookings ?? ''} online bookings in the Free plan for ${v.monthLabel}. Online booking opens again on ${v.nextMonthStart}, or right away if you upgrade to Pro. You can still add bookings yourself in the dashboard.`,
+          manage: false,
+        },
+        [
+          ['Plan', 'Free'],
+          [
+            'Online bookings',
+            `${v.onlineBookings} of ${bookings ?? 'unlimited'} in ${v.monthLabel}`,
+          ],
+        ],
+        upgrade,
+        v.businessName,
+      );
+    case 'payment-failed':
+      return layout(
+        {
+          subject: `Your BookEasy Pro payment didn't go through`,
+          heading: "We couldn't take your Pro payment",
+          intro: `The card on file for ${v.businessName} was declined. We'll try again over the next few days; to keep Pro without a break, update your card.`,
+          manage: false,
+        },
+        [['Plan', 'Pro (payment due)']],
+        { label: 'Update card', url: v.billingUrl },
+        v.businessName,
+      );
+    case 'pro-started':
+      return layout(
+        {
+          subject: `${v.businessName} is now on BookEasy Pro`,
+          heading: 'Welcome to Pro',
+          intro: `Thanks for upgrading. ${v.businessName} now has unlimited online bookings and staff.`,
+          manage: false,
+        },
+        [['Plan', 'Pro'], ...(v.renewsOn ? ([['Renews', v.renewsOn]] as [string, string][]) : [])],
+        { label: 'Open billing', url: v.billingUrl },
+        v.businessName,
+      );
+    case 'pro-ended':
+      return layout(
+        {
+          subject: `${v.businessName} is back on the Free plan`,
+          heading: 'Your Pro plan has ended',
+          intro: `${v.businessName} is on the Free plan again. Your bookings and staff are all kept; the Free plan includes ${freeSummary}.`,
+          manage: false,
+        },
+        [['Plan', 'Free']],
+        upgrade,
+        v.businessName,
+      );
+  }
 }
 
 function layout(

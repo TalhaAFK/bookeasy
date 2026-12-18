@@ -14,7 +14,11 @@ export type EmailJob =
   | { kind: 'booking-cancelled'; bookingId: string; by: 'customer' | 'business' }
   | { kind: 'booking-rescheduled'; bookingId: string; startAt: string }
   | { kind: 'reminder'; bookingId: string; startAt: string }
-  | { kind: 'sweep' };
+  | { kind: 'sweep' }
+  | { kind: 'billing'; businessId: string; event: BillingEmailEvent };
+
+/** Emails to the owner about the business's plan. */
+export type BillingEmailEvent = 'limit-reached' | 'payment-failed' | 'pro-started' | 'pro-ended';
 
 const DEFAULTS: JobsOptions = {
   attempts: 6,
@@ -70,6 +74,11 @@ export class NotificationQueue implements OnModuleDestroy {
       `rescheduled-${booking.id}-${Date.now()}`,
     );
     this.scheduleReminder(booking);
+  }
+
+  /** `key` makes the job id unique per occurrence (a month, an invoice, a subscription). */
+  billing(businessId: string, event: BillingEmailEvent, key: string): void {
+    this.add({ kind: 'billing', businessId, event }, `billing-${event}-${businessId}-${key}`);
   }
 
   /**
