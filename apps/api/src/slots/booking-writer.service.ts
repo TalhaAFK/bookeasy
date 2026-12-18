@@ -22,8 +22,11 @@ export interface NewBooking {
   context: SlotContext;
   /** A slot the slot engine just returned for this request. */
   slot: Slot;
-  status: 'PENDING' | 'CONFIRMED';
+  status: 'AWAITING_PAYMENT' | 'PENDING' | 'CONFIRMED';
   source: BookingSource;
+  paymentMethod?: 'ONLINE' | 'AT_VISIT';
+  /** For AWAITING_PAYMENT: when the slot is released if still unpaid. */
+  holdExpiresAt?: Date;
   notes?: string;
   /** Finds or creates the customer inside the booking's transaction. */
   customer: (tx: Prisma.TransactionClient) => Promise<{ id: string }>;
@@ -76,6 +79,8 @@ export class BookingWriter {
               blockedUntil,
               status: input.status,
               source: input.source,
+              paymentMethod: input.paymentMethod ?? 'AT_VISIT',
+              holdExpiresAt: input.holdExpiresAt ?? null,
               priceMinor: service.priceMinor,
               manageTokenHash: hashToken(manageToken),
               notes: input.notes ?? null,

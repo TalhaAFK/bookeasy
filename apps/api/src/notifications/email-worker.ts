@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Env } from '../config/env';
+import { CustomerPayments } from '../billing/customer-payments.service';
 import { REDIS } from '../redis/redis.module';
 import { EMAIL_QUEUE, NotificationQueue, type EmailJob } from './notification-queue';
 import { NotificationsService } from './notifications.service';
@@ -29,11 +30,12 @@ export class EmailWorker implements OnApplicationBootstrap, OnApplicationShutdow
     private readonly config: ConfigService<Env, true>,
     private readonly queue: NotificationQueue,
     private readonly notifications: NotificationsService,
+    private readonly payments: CustomerPayments,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     if (!this.config.get('EMAIL_WORKER', { infer: true })) return;
-    this.worker = new Worker<EmailJob>(EMAIL_QUEUE, (job) => this.notifications.handle(job.data), {
+    this.worker = new Worker<EmailJob>(EMAIL_QUEUE, (job) => this.run(job.data), {
       connection: this.redis,
       prefix: this.config.get('QUEUE_PREFIX', { infer: true }),
       concurrency: 5,
@@ -50,6 +52,12 @@ export class EmailWorker implements OnApplicationBootstrap, OnApplicationShutdow
       { every: SWEEP_EVERY_MS },
       { name: 'sweep', data: { kind: 'sweep' } },
     );
+  }
+
+  private async run(job: EmailJob): Promise<void> {
+    // The 15-minute sweep also releases unpaid card-payment holds whose expiry event was missed.
+    if (job.kind === 'sweep') await this.payments.releaseExpiredHolds();
+    await this.notifications.handle(job);
   }
 
   async onApplicationShutdown(): Promise<void> {

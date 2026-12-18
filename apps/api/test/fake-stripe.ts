@@ -9,10 +9,16 @@ export class FakeStripe {
   readonly webhooks = new Stripe('sk_test_integration').webhooks;
   readonly customersById = new Map<string, Stripe.Customer>();
   readonly subscriptionsById = new Map<string, Stripe.Subscription>();
+  readonly accountsById = new Map<string, Stripe.Account>();
+  readonly sessionsById = new Map<string, Stripe.Checkout.Session>();
   readonly calls = {
     customersCreate: 0,
     sessionsCreate: [] as Stripe.Checkout.SessionCreateParams[],
+    refunds: [] as Stripe.RefundCreateParams[],
+    expired: [] as string[],
   };
+  /** Makes refunds.create fail, as if Stripe were down. */
+  failRefunds = false;
   constructor(private readonly priceId: string) {}
 
   /** The object handed to Nest in place of `new Stripe(...)`. */
@@ -45,13 +51,95 @@ export class FakeStripe {
       create: (params: Stripe.Checkout.SessionCreateParams) => {
         this.calls.sessionsCreate.push(params);
         const id = this.nextId('cs_test');
-        return Promise.resolve({
+        const session = {
           id,
+          object: 'checkout.session',
+          mode: params.mode ?? 'subscription',
+          status: 'open',
+          payment_status: 'unpaid',
+          payment_intent: null,
+          metadata: params.metadata ?? {},
           url: `https://pay.test/checkout/${id}`,
-        } as Stripe.Checkout.Session);
+        } as unknown as Stripe.Checkout.Session;
+        this.sessionsById.set(id, session);
+        return Promise.resolve(structuredClone(session));
+      },
+      retrieve: (id: string) => {
+        const session = this.sessionsById.get(id);
+        return session
+          ? Promise.resolve(structuredClone(session))
+          : Promise.reject(new Error(`No such checkout.session: ${id}`));
+      },
+      expire: (id: string) => {
+        const session = this.sessionsById.get(id);
+        if (!session || session.status !== 'open') {
+          return Promise.reject(new Error('Only open Checkout Sessions can be expired'));
+        }
+        this.calls.expired.push(id);
+        Object.assign(session, { status: 'expired', url: null });
+        return Promise.resolve(structuredClone(session));
       },
     },
   };
+
+  readonly accounts = {
+    create: (params: Stripe.AccountCreateParams) => {
+      const account = {
+        id: this.nextId('acct'),
+        object: 'account',
+        email: params.email ?? null,
+        metadata: params.metadata ?? {},
+        charges_enabled: false,
+      } as unknown as Stripe.Account;
+      this.accountsById.set(account.id, account);
+      return Promise.resolve(structuredClone(account));
+    },
+    retrieve: (id: string) => {
+      const account = this.accountsById.get(id);
+      return account
+        ? Promise.resolve(structuredClone(account))
+        : Promise.reject(new Error(`No such account: ${id}`));
+    },
+  };
+
+  readonly accountLinks = {
+    create: (params: Stripe.AccountLinkCreateParams) =>
+      Promise.resolve({
+        object: 'account_link',
+        url: `https://pay.test/connect/${params.account}`,
+      } as Stripe.AccountLink),
+  };
+
+  readonly refunds = {
+    create: (params: Stripe.RefundCreateParams) => {
+      if (this.failRefunds) return Promise.reject(new Error('Stripe is down'));
+      this.calls.refunds.push(params);
+      return Promise.resolve({
+        id: this.nextId('re'),
+        object: 'refund',
+        status: 'succeeded',
+      } as Stripe.Refund);
+    },
+  };
+
+  /** The business finished (or lost) onboarding. */
+  setAccountReady(id: string, ready: boolean): Stripe.Account {
+    const account = this.accountsById.get(id)!;
+    Object.assign(account, { charges_enabled: ready });
+    return structuredClone(account);
+  }
+
+  /** The customer paid on the checkout page; returns the session as the webhook carries it. */
+  completePayment(id: string): Stripe.Checkout.Session {
+    const session = this.sessionsById.get(id)!;
+    Object.assign(session, {
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: this.nextId('pi'),
+      url: null,
+    });
+    return structuredClone(session);
+  }
 
   readonly billingPortal = {
     sessions: {

@@ -13,6 +13,7 @@ import {
   type BookingEmailView,
   type BusinessEmailKind,
   type CustomerEmailKind,
+  paymentLabel,
 } from './email-templates';
 import { MAIL_TRANSPORT, type MailTransport } from './mail-transport';
 import { NotificationQueue, type BillingEmailEvent, type EmailJob } from './notification-queue';
@@ -237,6 +238,7 @@ export class NotificationsService {
       priceMinor: booking.priceMinor,
       currency: booking.business.currency,
       status: booking.status,
+      payment: paymentLabel(booking),
       notes: booking.notes,
       manageUrl: await this.links.urlFor(booking),
       dashboardUrl: `${this.webOrigin}/dashboard/bookings`,

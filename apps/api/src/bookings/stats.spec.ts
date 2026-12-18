@@ -37,6 +37,7 @@ describe('summariseWeeks', () => {
     noShows: 0,
     cancelled: 0,
     revenueMinor: 0,
+    collectedMinor: 0,
     ...counts,
   });
 
@@ -51,7 +52,13 @@ describe('summariseWeeks', () => {
   it('computes the no-show rate from recorded outcomes only', () => {
     const { totals } = summariseWeeks(
       [
-        week('2027-03-01', { bookings: 10, completed: 6, noShows: 1, revenueMinor: 500 }),
+        week('2027-03-01', {
+          bookings: 10,
+          completed: 6,
+          noShows: 1,
+          revenueMinor: 500,
+          collectedMinor: 300,
+        }),
         week('2027-03-08', { bookings: 5, completed: 2, noShows: 1, cancelled: 3 }),
       ],
       ['2027-03-01', '2027-03-08'],
@@ -63,6 +70,7 @@ describe('summariseWeeks', () => {
       cancelled: 3,
       noShowRate: 0.2,
       revenueMinor: 500,
+      collectedMinor: 300,
     });
   });
 

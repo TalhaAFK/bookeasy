@@ -11,6 +11,8 @@ import { DateTime } from 'luxon';
  *   recorded. Past bookings still marked CONFIRMED are unknown, not counted as either.
  * - Revenue estimate = price of bookings that weren't cancelled or no-shows, i.e. what was
  *   earned (completed) plus what is expected (pending/confirmed), at the price when booked.
+ * - Collected = price of bookings marked paid (online or in person), whatever their status;
+ *   refunds don't count. Unpaid card-payment holds count nowhere.
  */
 
 /** Mondays ("YYYY-MM-DD") of the last `weeks` weeks, oldest first, ending with this week. */
@@ -43,6 +45,7 @@ export function summariseWeeks(
         noShows: 0,
         cancelled: 0,
         revenueMinor: 0,
+        collectedMinor: 0,
       },
   );
   const sum = (key: keyof Omit<StatsWeekDto, 'weekStart'>) =>
@@ -58,6 +61,7 @@ export function summariseWeeks(
       cancelled: sum('cancelled'),
       noShowRate: completed + noShows === 0 ? null : noShows / (completed + noShows),
       revenueMinor: sum('revenueMinor'),
+      collectedMinor: sum('collectedMinor'),
     },
   };
 }

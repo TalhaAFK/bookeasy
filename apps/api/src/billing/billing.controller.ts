@@ -1,7 +1,12 @@
 import { Controller, Get, Headers, HttpCode, Post, Req, type RawBodyRequest } from '@nestjs/common';
 import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import type { BillingDto, BillingRedirectDto } from '@bookeasy/shared';
+import type {
+  BillingDto,
+  BillingRedirectDto,
+  PaymentRedirectDto,
+  PaymentsAccountDto,
+} from '@bookeasy/shared';
 import type { Request } from 'express';
 import { Public } from '../auth/auth.decorators';
 import {
@@ -11,6 +16,7 @@ import {
   type BusinessContext,
 } from '../businesses/business-access.guard';
 import { BillingService } from './billing.service';
+import { CustomerPayments } from './customer-payments.service';
 
 /** The owner's billing page. Staff can't see or change what the business pays. */
 @ApiTags('billing')
@@ -44,6 +50,29 @@ export class BillingController {
   @HttpCode(200)
   refresh(@CurrentBusiness() ctx: BusinessContext): Promise<BillingDto> {
     return this.billing.refresh(ctx.businessId);
+  }
+}
+
+/** The business's payment account, which customers' card payments are paid out to. */
+@ApiTags('payments')
+@BusinessScoped()
+@Roles('OWNER')
+@Controller('businesses/:businessId/payments')
+export class PaymentsAccountController {
+  constructor(private readonly payments: CustomerPayments) {}
+
+  /** Returns the provider's onboarding page for the business's payment account. */
+  @Post('connect')
+  @HttpCode(200)
+  connect(@CurrentBusiness() ctx: BusinessContext): Promise<PaymentRedirectDto> {
+    return this.payments.connect(ctx.businessId, ctx.userId);
+  }
+
+  /** Re-reads the account from the provider (after onboarding). */
+  @Post('refresh')
+  @HttpCode(200)
+  refresh(@CurrentBusiness() ctx: BusinessContext): Promise<PaymentsAccountDto> {
+    return this.payments.refreshAccount(ctx.businessId);
   }
 }
 

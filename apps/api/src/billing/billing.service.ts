@@ -12,6 +12,7 @@ import type Stripe from 'stripe';
 import type { Env } from '../config/env';
 import { NotificationQueue } from '../notifications/notification-queue';
 import { PrismaService } from '../prisma/prisma.service';
+import { CustomerPayments } from './customer-payments.service';
 import { PlanLimits } from './plan-limits.service';
 import { STRIPE, type StripeClient } from './stripe.provider';
 
@@ -40,6 +41,7 @@ export class BillingService {
     private readonly prisma: PrismaService,
     private readonly limits: PlanLimits,
     private readonly notifications: NotificationQueue,
+    private readonly payments: CustomerPayments,
     @Inject(STRIPE) private readonly stripe: StripeClient,
     config: ConfigService<Env, true>,
   ) {
@@ -145,6 +147,12 @@ export class BillingService {
     }
     if (await this.prisma.stripeEvent.findUnique({ where: { id: event.id } })) return;
 
+    // Customers paying businesses (checkouts in "payment" mode, connected accounts).
+    if (await this.payments.handleEvent(event)) {
+      await this.recordEvent(event);
+      return;
+    }
+
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object;
@@ -174,6 +182,10 @@ export class BillingService {
         break; // not one we use
     }
 
+    await this.recordEvent(event);
+  }
+
+  private async recordEvent(event: Stripe.Event): Promise<void> {
     await this.prisma.stripeEvent
       .create({ data: { id: event.id, type: event.type } })
       .catch(() => undefined); // a parallel delivery of the same event got there first

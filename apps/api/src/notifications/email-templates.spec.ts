@@ -11,6 +11,7 @@ const view: BookingEmailView = {
   priceMinor: 80_000,
   currency: 'PKR',
   status: 'CONFIRMED',
+  payment: 'Pay at the business',
   notes: null,
   manageUrl: 'http://localhost:3000/booking/abc',
   dashboardUrl: 'http://localhost:3000/dashboard/bookings',

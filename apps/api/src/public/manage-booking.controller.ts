@@ -1,7 +1,7 @@
 import { Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { ApiConflictResponse, ApiNotFoundResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import type { ManagedBookingDto } from '@bookeasy/shared';
+import type { ManagedBookingDto, PaymentRedirectDto } from '@bookeasy/shared';
 import { Public } from '../auth/auth.decorators';
 import { ManageBookingService } from './manage-booking.service';
 
@@ -28,5 +28,13 @@ export class ManageBookingController {
   @ApiConflictResponse({ description: 'The appointment has started or already happened' })
   cancel(@Param('token') token: string): Promise<ManagedBookingDto> {
     return this.bookings.cancel(token);
+  }
+
+  /** The payment page for a booking whose card payment isn't finished yet. */
+  @Post('pay')
+  @HttpCode(200)
+  @ApiConflictResponse({ description: 'Not waiting for a payment, or the time to pay ran out' })
+  pay(@Param('token') token: string): Promise<PaymentRedirectDto> {
+    return this.bookings.pay(token);
   }
 }

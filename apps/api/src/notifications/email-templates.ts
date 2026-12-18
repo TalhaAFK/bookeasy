@@ -13,6 +13,8 @@ export interface BookingEmailView {
   priceMinor: number;
   currency: string;
   status: string;
+  /** e.g. "Paid online by card", "Pay at the business" (paymentLabel). */
+  payment: string;
   notes: string | null;
   /** The customer's manage/cancel page. */
   manageUrl: string;
@@ -43,6 +45,22 @@ interface Copy {
   intro: string;
   /** Show "Manage or cancel" (only while the booking can still change). */
   manage: boolean;
+}
+
+const PAID_VIA_LABEL: Record<string, string> = {
+  CARD_ONLINE: 'online by card',
+  CASH: 'in cash',
+  CARD: 'by card',
+  BANK_TRANSFER: 'by bank transfer',
+};
+
+/** The payment line in booking emails. */
+export function paymentLabel(b: { paymentStatus: string; paidVia: string | null }): string {
+  if (b.paymentStatus === 'REFUNDED') return 'Refunded to the card it was paid with';
+  if (b.paymentStatus === 'PAID') {
+    return b.paidVia ? `Paid ${PAID_VIA_LABEL[b.paidVia] ?? ''}`.trim() : 'Paid';
+  }
+  return 'Pay at the business';
 }
 
 const when = (v: BookingEmailView) =>
@@ -135,6 +153,7 @@ export function renderCustomerEmail(kind: CustomerEmailKind, v: BookingEmailView
     ['With', v.staffName],
     ['When', when(v)],
     ['Price', formatMoney(v.priceMinor, v.currency)],
+    ['Payment', v.payment],
   ];
   if (v.business.address) rows.push(['Where', v.business.address]);
   if (v.business.phone) rows.push(['Phone', v.business.phone]);
@@ -152,6 +171,7 @@ export function renderBusinessEmail(kind: BusinessEmailKind, v: BookingEmailView
     ['With', v.staffName],
     ['When', when(v)],
     ['Price', formatMoney(v.priceMinor, v.currency)],
+    ['Payment', v.payment],
     ...(v.notes ? ([['Notes', v.notes]] as [string, string][]) : []),
   ];
   return layout(copy, rows, { label: 'Open bookings', url: v.dashboardUrl }, v.business.name);

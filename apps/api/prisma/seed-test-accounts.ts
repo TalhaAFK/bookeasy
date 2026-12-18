@@ -113,6 +113,7 @@ async function seedBookings(businessId: string): Promise<number> {
           cancelledAt: status === 'CANCELLED' ? start.minus({ days: 1 }).toJSDate() : null,
           source: Math.random() < 0.25 ? ('DASHBOARD' as const) : ('WEB' as const),
           priceMinor: service.priceMinor,
+          ...paymentFor(status, end.toJSDate()),
           manageTokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
           // Booked days ahead, so upcoming ones get their 24-hour reminder email.
           createdAt: start.minus({ days: 3 }).toJSDate(),
@@ -122,6 +123,14 @@ async function seedBookings(businessId: string): Promise<number> {
   }
   await prisma.booking.createMany({ data: rows });
   return rows.length;
+}
+
+/** Most completed appointments were paid at the business; a few weren't recorded yet. */
+function paymentFor(status: string, end: Date) {
+  if (status !== 'COMPLETED' || Math.random() < 0.15) return {};
+  const ways = ['CASH', 'CASH', 'CASH', 'CARD', 'BANK_TRANSFER'] as const;
+  const paidVia = ways[Math.floor(Math.random() * ways.length)]!;
+  return { paymentStatus: 'PAID' as const, paidVia, paidAt: end };
 }
 
 function statusFor(past: boolean) {
