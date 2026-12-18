@@ -5,6 +5,8 @@ import {
   CalendarCheck2,
   CalendarDays,
   Clock,
+  CreditCard,
+  FlaskConical,
   LayoutDashboard,
   LogOut,
   Mail,
@@ -33,6 +35,7 @@ const NAV = [
   { href: '/dashboard/staff', label: 'Staff', icon: Users },
   { href: '/dashboard/hours', label: 'Hours & time off', icon: Clock },
   { href: '/dashboard/settings', label: 'Settings', icon: Settings, ownerOnly: true },
+  { href: '/dashboard/billing', label: 'Billing', icon: CreditCard, ownerOnly: true },
 ] as const;
 
 /**
@@ -163,6 +166,18 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             >
               <Mail className="size-4" aria-hidden />
               Test inbox
+            </a>
+          )}
+          {process.env.NODE_ENV === 'development' && (
+            // Dev only: payments go to the local payments sandbox (a Stripe stand-in).
+            <a
+              href="http://localhost:8026"
+              target="_blank"
+              rel="noreferrer"
+              className="text-muted-foreground hover:bg-background/60 flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap"
+            >
+              <FlaskConical className="size-4" aria-hidden />
+              Test payments
             </a>
           )}
           <Button

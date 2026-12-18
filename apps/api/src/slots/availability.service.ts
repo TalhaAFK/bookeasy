@@ -2,6 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { availabilityQuerySchema, AvailabilityDto, PublicBusinessDto } from '@bookeasy/shared';
 import type { Parsed } from '../common/zod';
 import type { Business, Service } from '../generated/prisma/client';
+import { CustomerPayments } from '../billing/customer-payments.service';
+import { PlanLimits } from '../billing/plan-limits.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { computeSlots, localDayRange, type Slot, type StaffSchedule } from './slot-engine';
 
@@ -39,7 +41,11 @@ export interface ContextOptions {
  */
 @Injectable()
 export class AvailabilityService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly limits: PlanLimits,
+    private readonly payments: CustomerPayments,
+  ) {}
 
   async findBusiness(slug: string): Promise<Business> {
     const business = await this.prisma.business.findUnique({ where: { slug } });
@@ -71,6 +77,8 @@ export class AvailabilityService {
       phone: business.phone,
       address: business.address,
       maxAdvanceDays: business.maxAdvanceDays,
+      acceptingOnlineBookings: await this.limits.acceptsOnlineBookings(business),
+      onlinePayments: this.payments.effectiveMode(business),
       services: services.map((s) => ({
         id: s.id,
         name: s.name,

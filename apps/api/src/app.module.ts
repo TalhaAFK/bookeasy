@@ -5,6 +5,7 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module';
+import { BillingModule } from './billing/billing.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { BusinessesModule } from './businesses/businesses.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
@@ -61,6 +62,7 @@ const MAX_REQUEST_ID_LENGTH = 128;
     RedisModule,
     ManageLinksModule,
     NotificationsModule,
+    BillingModule,
     HealthModule,
     AuthModule,
     BusinessesModule,

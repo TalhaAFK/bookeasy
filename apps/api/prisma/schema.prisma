@@ -24,13 +24,43 @@ enum Plan {
   PRO
 }
 
-/// PENDING and CONFIRMED both hold the slot; only CANCELLED frees it.
+/// PENDING, CONFIRMED and AWAITING_PAYMENT all hold the slot; only CANCELLED frees it.
 enum BookingStatus {
+  /// Held while the customer pays by card; confirmed on payment, cancelled if it doesn't come.
+  AWAITING_PAYMENT
   PENDING
   CONFIRMED
   CANCELLED
   COMPLETED
   NO_SHOW
+}
+
+/// How the customer pays: by card when booking, or at the business (see PaymentStatus).
+enum PaymentMethod {
+  ONLINE
+  AT_VISIT
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  /// Paid online, then refunded (the booking was cancelled).
+  REFUNDED
+}
+
+/// CARD_ONLINE comes from the payment provider; the others are recorded by staff.
+enum PaidVia {
+  CARD_ONLINE
+  CASH
+  CARD
+  BANK_TRANSFER
+}
+
+/// Whether customers can (OPTIONAL) or must (REQUIRED) pay by card when booking.
+enum OnlinePayments {
+  OFF
+  OPTIONAL
+  REQUIRED
 }
 
 /// Where a booking came from: the public page, the AI assistant (M7) or the owner's dashboard.
@@ -76,32 +106,40 @@ model RefreshToken {
 }
 
 model Business {
-  id              String   @id @default(uuid(7)) @db.Uuid
-  slug            String   @unique
-  name            String
+  id                 String         @id @default(uuid(7)) @db.Uuid
+  slug               String         @unique
+  name               String
   /// IANA zone; working hours are interpreted in it, bookings are stored in UTC.
-  timezone        String   @default("Asia/Karachi")
-  currency        String   @default("PKR") @db.Char(3)
-  phone           String?
+  timezone           String         @default("Asia/Karachi")
+  currency           String         @default("PKR") @db.Char(3)
+  phone              String?
   /// Where new-booking and cancellation emails go; customers' replies go here too.
-  email           String?
-  address         String?
-  autoConfirm     Boolean  @default(true) @map("auto_confirm")
+  email              String?
+  address            String?
+  autoConfirm        Boolean        @default(true) @map("auto_confirm")
   /// Shown in the "Book an appointment" list on the BookEasy home page (the owner opts in).
-  listed          Boolean  @default(false)
-  slotStepMinutes Int      @default(15) @map("slot_step_minutes")
-  minLeadMinutes  Int      @default(60) @map("min_lead_minutes")
-  maxAdvanceDays  Int      @default(60) @map("max_advance_days")
-  plan            Plan     @default(FREE)
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  listed             Boolean        @default(false)
+  slotStepMinutes    Int            @default(15) @map("slot_step_minutes")
+  minLeadMinutes     Int            @default(60) @map("min_lead_minutes")
+  maxAdvanceDays     Int            @default(60) @map("max_advance_days")
+  /// Set from the payment provider's webhooks (see Subscription); never by the owner directly.
+  plan               Plan           @default(FREE)
+  onlinePayments     OnlinePayments @default(OFF) @map("online_payments")
+  /// The business's own payment account (Stripe Connect); card payments are paid out to it.
+  stripeAccountId    String?        @unique @map("stripe_account_id")
+  /// The account finished onboarding and can take card payments.
+  stripeAccountReady Boolean        @default(false) @map("stripe_account_ready")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  memberships Membership[]
-  staff       StaffMember[]
-  services    Service[]
-  timeOff     TimeOff[]
-  customers   Customer[]
-  bookings    Booking[]
+  subscription  Subscription?
+  usageCounters UsageCounter[]
+  memberships   Membership[]
+  staff         StaffMember[]
+  services      Service[]
+  timeOff       TimeOff[]
+  customers     Customer[]
+  bookings      Booking[]
 
   @@map("businesses")
 }
@@ -238,28 +276,40 @@ model Customer {
 /// member's non-cancelled bookings can never overlap on [startAt, blockedUntil), even when
 /// two requests race (see ADR 0008).
 model Booking {
-  id              String        @id @default(uuid(7)) @db.Uuid
-  businessId      String        @map("business_id") @db.Uuid
-  staffId         String        @map("staff_id") @db.Uuid
-  serviceId       String        @map("service_id") @db.Uuid
-  customerId      String        @map("customer_id") @db.Uuid
-  startAt         DateTime      @map("start_at") @db.Timestamptz(3)
+  id                      String        @id @default(uuid(7)) @db.Uuid
+  businessId              String        @map("business_id") @db.Uuid
+  staffId                 String        @map("staff_id") @db.Uuid
+  serviceId               String        @map("service_id") @db.Uuid
+  customerId              String        @map("customer_id") @db.Uuid
+  startAt                 DateTime      @map("start_at") @db.Timestamptz(3)
   /// When the service itself ends.
-  endAt           DateTime      @map("end_at") @db.Timestamptz(3)
+  endAt                   DateTime      @map("end_at") @db.Timestamptz(3)
   /// endAt plus the service's buffer: the staff member is busy until then.
-  blockedUntil    DateTime      @map("blocked_until") @db.Timestamptz(3)
-  status          BookingStatus
-  source          BookingSource @default(WEB)
+  blockedUntil            DateTime      @map("blocked_until") @db.Timestamptz(3)
+  status                  BookingStatus
+  source                  BookingSource @default(WEB)
   /// The service's price when booked (minor units), so revenue history survives price changes.
-  priceMinor      Int           @map("price_minor")
-  cancelledAt     DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  priceMinor              Int           @map("price_minor")
+  cancelledAt             DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   /// Set when the 24-hour reminder email went out (or isn't needed); cleared on reschedule.
-  reminderSentAt  DateTime?     @map("reminder_sent_at") @db.Timestamptz(3)
+  reminderSentAt          DateTime?     @map("reminder_sent_at") @db.Timestamptz(3)
   /// SHA-256 of the customer's manage link token; the token itself is never stored.
-  manageTokenHash String        @unique @map("manage_token_hash")
-  notes           String?
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  manageTokenHash         String        @unique @map("manage_token_hash")
+  notes                   String?
+  paymentMethod           PaymentMethod @default(AT_VISIT) @map("payment_method")
+  paymentStatus           PaymentStatus @default(UNPAID) @map("payment_status")
+  paidVia                 PaidVia?      @map("paid_via")
+  /// Paying at the business: how the customer said they'll pay (CASH, CARD or BANK_TRANSFER).
+  plannedPaidVia          PaidVia?      @map("planned_paid_via")
+  paidAt                  DateTime?     @map("paid_at") @db.Timestamptz(3)
+  refundedAt              DateTime?     @map("refunded_at") @db.Timestamptz(3)
+  /// An unpaid online booking releases its slot after this.
+  holdExpiresAt           DateTime?     @map("hold_expires_at") @db.Timestamptz(3)
+  /// The latest checkout for an online payment, and the payment it produced.
+  stripeCheckoutSessionId String?       @unique @map("stripe_checkout_session_id")
+  stripePaymentIntentId   String?       @unique @map("stripe_payment_intent_id")
+  createdAt               DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   business Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
   staff    StaffMember @relation(fields: [staffId], references: [id], onDelete: NoAction)
@@ -271,5 +321,52 @@ model Booking {
   @@index([customerId])
   /// For the reminder sweeper, which looks across all businesses.
   @@index([startAt])
+  /// For releasing unpaid holds.
+  @@index([status, holdExpiresAt])
   @@map("bookings")
+}
+
+/// The business's billing record at Stripe (or the local payments sandbox, which speaks the same
+/// API). Stripe is the source of truth; this is a copy kept in step by webhooks, so pages and plan
+/// checks don't call Stripe. Created at the first checkout, one Stripe customer per business.
+model Subscription {
+  businessId           String    @id @map("business_id") @db.Uuid
+  stripeCustomerId     String    @unique @map("stripe_customer_id")
+  stripeSubscriptionId String?   @unique @map("stripe_subscription_id")
+  /// Stripe's subscription status (active, past_due, canceled, …); null before the first payment.
+  status               String?
+  priceId              String?   @map("price_id")
+  currentPeriodEnd     DateTime? @map("current_period_end") @db.Timestamptz(3)
+  cancelAtPeriodEnd    Boolean   @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
+
+/// Online bookings per business per calendar month (in the business's time zone). Incremented in
+/// the booking's own transaction with a conditional upsert, so the Free limit holds under races.
+model UsageCounter {
+  businessId      String    @map("business_id") @db.Uuid
+  /// "YYYY-MM"
+  period          String
+  onlineBookings  Int       @default(0) @map("online_bookings")
+  /// The owner was emailed that the limit turned a customer away (once per month).
+  limitNotifiedAt DateTime? @map("limit_notified_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, period])
+  @@map("usage_counters")
+}
+
+/// Webhook events already handled, so a redelivered event is acknowledged without side effects.
+model StripeEvent {
+  id          String   @id
+  type        String
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@map("stripe_events")
 }

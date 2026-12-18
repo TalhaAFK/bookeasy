@@ -5,3 +5,4 @@ coverage
 .turbo
 apps/api/src/generated
 apps/api/prisma/migrations
+apps/pay-sandbox/.data

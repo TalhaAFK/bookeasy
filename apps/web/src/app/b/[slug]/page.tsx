@@ -64,6 +64,12 @@ async function BookingPageContent({ params }: { params: Promise<{ slug: string }
         <p className="bg-background rounded-lg border p-6 text-sm">
           {business.name} isn&apos;t taking online bookings yet. Please contact them directly.
         </p>
+      ) : !business.acceptingOnlineBookings ? (
+        // The Free plan's online bookings for this month are used up.
+        <p className="bg-background rounded-lg border p-6 text-sm">
+          {business.name} isn&apos;t taking more online bookings this month. Please contact them
+          directly{business.phone ? ` on ${business.phone}` : ''}.
+        </p>
       ) : (
         <BookingWidget business={business} today={today} />
       )}

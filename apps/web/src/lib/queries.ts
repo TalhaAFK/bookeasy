@@ -25,6 +25,7 @@ export const keys = {
   bookings: (bid: string, query: BookingListQuery) =>
     ['business', bid, 'bookings', 'list', query] as const,
   stats: (bid: string) => ['business', bid, 'bookings', 'stats'] as const,
+  billing: (bid: string) => ['business', bid, 'billing'] as const,
 };
 
 export const useBusinessDetails = (bid: string) =>

@@ -1,6 +1,7 @@
 # Local development stack.
 #   Everything:            docker compose up --build        → web :3000, api :4000
-#   Only infrastructure:   docker compose up -d db redis mailpit   (then `pnpm dev` on the host)
+#   Only infrastructure:   docker compose up -d db redis mailpit   (then `pnpm dev` on the host,
+#                          which also runs the payments sandbox on :8026)
 name: bookeasy
 
 services:
@@ -32,6 +33,21 @@ services:
     image: axllent/mailpit:latest
     ports: ['8025:8025', '1025:1025']
 
+  # Simulated Stripe for the full-Docker setup: dashboard at http://localhost:8026
+  # (with `pnpm dev` on the host it runs as a normal process instead).
+  pay-sandbox:
+    image: node:24-alpine
+    working_dir: /app
+    command: ['node', 'apps/pay-sandbox/src/main.ts']
+    volumes: ['./apps/pay-sandbox:/app/apps/pay-sandbox:ro']
+    environment:
+      PAY_SANDBOX_HOST: 0.0.0.0
+      PAY_SANDBOX_DATA: memory
+      PAY_SANDBOX_WEBHOOK_URL: http://api:4000/api/v1/webhooks/stripe
+      STRIPE_WEBHOOK_SECRET: whsec_bookeasy_local_sandbox
+      STRIPE_PRICE_PRO: price_bookeasy_pro_monthly
+    ports: ['8026:8026']
+
   api:
     build:
       context: .
@@ -46,6 +62,11 @@ services:
       # Emails go to the Mailpit container (inbox at http://localhost:8025).
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
+      # Payments go to the sandbox container; checkout pages open at http://localhost:8026.
+      STRIPE_API_URL: http://pay-sandbox:8026
+      STRIPE_SECRET_KEY: sk_test_bookeasy_sandbox
+      STRIPE_WEBHOOK_SECRET: whsec_bookeasy_local_sandbox
+      STRIPE_PRICE_PRO: price_bookeasy_pro_monthly
       # Read from the root .env; compose refuses to start if it's missing.
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
     ports: ['4000:4000']
@@ -53,6 +74,7 @@ services:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
       mailpit: { condition: service_started }
+      pay-sandbox: { condition: service_started }
 
   web:
     build:

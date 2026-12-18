@@ -4,15 +4,19 @@ import type { Env } from '../config/env';
 import type { Prisma } from '../generated/prisma/client';
 import { ManageLinks } from '../manage-links/manage-links.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { DateTime } from 'luxon';
+import { PlanLimits } from '../billing/plan-limits.service';
 import {
+  renderBillingEmail,
   renderBusinessEmail,
   renderCustomerEmail,
   type BookingEmailView,
   type BusinessEmailKind,
   type CustomerEmailKind,
+  paymentLabel,
 } from './email-templates';
 import { MAIL_TRANSPORT, type MailTransport } from './mail-transport';
-import { NotificationQueue, type EmailJob } from './notification-queue';
+import { NotificationQueue, type BillingEmailEvent, type EmailJob } from './notification-queue';
 
 const ACTIVE: ('PENDING' | 'CONFIRMED')[] = ['PENDING', 'CONFIRMED'];
 // Logins like the local test accounts ("b1") aren't addresses; skip them instead of failing.
@@ -43,6 +47,7 @@ export class NotificationsService {
     private readonly prisma: PrismaService,
     private readonly links: ManageLinks,
     private readonly queue: NotificationQueue,
+    private readonly limits: PlanLimits,
     @Inject(MAIL_TRANSPORT) private readonly mail: MailTransport,
     config: ConfigService<Env, true>,
   ) {
@@ -54,6 +59,10 @@ export class NotificationsService {
   async handle(job: EmailJob): Promise<void> {
     if (job.kind === 'sweep') {
       await this.sweep();
+      return;
+    }
+    if (job.kind === 'billing') {
+      await this.billing(job.businessId, job.event);
       return;
     }
     const booking = await this.prisma.booking.findUnique({
@@ -141,6 +150,49 @@ export class NotificationsService {
     return wanted.length;
   }
 
+  /** To the business email, or its owners' logins if it has none. */
+  private async billing(businessId: string, event: BillingEmailEvent): Promise<void> {
+    const business = await this.prisma.business.findUnique({
+      where: { id: businessId },
+      include: {
+        subscription: true,
+        memberships: { where: { role: 'OWNER' }, select: { user: { select: { email: true } } } },
+      },
+    });
+    if (!business) return;
+    const stillTrue =
+      event === 'pro-started'
+        ? business.plan === 'PRO'
+        : event === 'pro-ended'
+          ? business.plan === 'FREE'
+          : true;
+    if (!stillTrue) return; // the plan changed back before this email went out
+
+    const owners = business.memberships.map((m) => valid(m.user.email));
+    const to = [valid(business.email) ?? owners.find(Boolean)].filter(
+      (address): address is string => !!address,
+    );
+    if (to.length === 0) return;
+
+    const now = DateTime.now().setZone(business.timezone);
+    const periodEnd = business.subscription?.currentPeriodEnd;
+    await this.mail.send({
+      from: { name: 'BookEasy', address: this.from },
+      to,
+      ...renderBillingEmail(event, {
+        businessName: business.name,
+        monthLabel: now.toFormat('LLLL yyyy'),
+        nextMonthStart: now.plus({ months: 1 }).startOf('month').toFormat('d LLLL'),
+        onlineBookings: await this.limits.onlineBookings(business.id, business.timezone),
+        freeLimits: this.limits.limits('FREE'),
+        renewsOn: periodEnd
+          ? DateTime.fromJSDate(periodEnd, { zone: business.timezone }).toFormat('d LLLL yyyy')
+          : null,
+        billingUrl: `${this.webOrigin}/dashboard/billing`,
+      }),
+    });
+  }
+
   private async toCustomer(
     booking: Booking,
     kind: CustomerEmailKind,
@@ -186,6 +238,7 @@ export class NotificationsService {
       priceMinor: booking.priceMinor,
       currency: booking.business.currency,
       status: booking.status,
+      payment: paymentLabel(booking),
       notes: booking.notes,
       manageUrl: await this.links.urlFor(booking),
       dashboardUrl: `${this.webOrigin}/dashboard/bookings`,

@@ -8,7 +8,11 @@ import type { Env } from './config/env';
 
 async function bootstrap(): Promise<void> {
   // bufferLogs: hold startup logs until the pino logger is ready, so every line is JSON.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+    // Keeps the exact request bytes next to the parsed body: Stripe signs the raw payload.
+    rawBody: true,
+  });
   app.useLogger(app.get(Logger));
   configureApp(app);
 

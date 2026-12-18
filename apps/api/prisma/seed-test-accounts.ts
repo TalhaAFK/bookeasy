@@ -4,6 +4,9 @@
  *
  *   pnpm --filter @bookeasy/api db:test-accounts           create the accounts if missing
  *   pnpm --filter @bookeasy/api db:test-accounts --reset   delete and recreate them
+ *   pnpm --filter @bookeasy/api db:test-accounts --payments
+ *       give both businesses a ready payment account in the payments sandbox and let customers
+ *       choose card or pay at the business (run.sh does this once the sandbox is up)
  *
  * Two businesses, each with an owner and two staff logins, all with a blank password:
  *   Test Business 1   owner b1   staff b1_s1, b1_s2
@@ -20,6 +23,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { argon2id, hash } from 'argon2';
 import { config } from 'dotenv';
 import { DateTime } from 'luxon';
+import Stripe from 'stripe';
 import { PrismaClient } from '../src/generated/prisma/client';
 
 config({ path: '../../.env', quiet: true });
@@ -113,6 +117,7 @@ async function seedBookings(businessId: string): Promise<number> {
           cancelledAt: status === 'CANCELLED' ? start.minus({ days: 1 }).toJSDate() : null,
           source: Math.random() < 0.25 ? ('DASHBOARD' as const) : ('WEB' as const),
           priceMinor: service.priceMinor,
+          ...paymentFor(status, end.toJSDate()),
           manageTokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
           // Booked days ahead, so upcoming ones get their 24-hour reminder email.
           createdAt: start.minus({ days: 3 }).toJSDate(),
@@ -122,6 +127,14 @@ async function seedBookings(businessId: string): Promise<number> {
   }
   await prisma.booking.createMany({ data: rows });
   return rows.length;
+}
+
+/** Most completed appointments were paid at the business; a few weren't recorded yet. */
+function paymentFor(status: string, end: Date) {
+  if (status !== 'COMPLETED' || Math.random() < 0.15) return {};
+  const ways = ['CASH', 'CASH', 'CASH', 'CARD', 'BANK_TRANSFER'] as const;
+  const paidVia = ways[Math.floor(Math.random() * ways.length)]!;
+  return { paymentStatus: 'PAID' as const, paidVia, paidAt: end };
 }
 
 function statusFor(past: boolean) {
@@ -168,7 +181,66 @@ async function ensureBookings(): Promise<void> {
   }
 }
 
+/**
+ * Card payments for the test businesses, in the payments sandbox only: creates each one's
+ * connected account, finishes the sandbox's onboarding form, and sets "Customer chooses".
+ * Businesses whose account is already working are left alone (so is their payment setting).
+ */
+async function connectPayments(): Promise<void> {
+  const apiUrl = process.env.STRIPE_API_URL;
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!apiUrl || !key) {
+    console.log('Card payments: not using the payments sandbox (STRIPE_API_URL empty); skipped.');
+    return;
+  }
+  const target = new URL(apiUrl);
+  const stripe = new Stripe(key, {
+    host: target.hostname,
+    port: target.port || 80,
+    protocol: target.protocol === 'https:' ? 'https' : 'http',
+    maxNetworkRetries: 2,
+  });
+  for (const spec of BUSINESSES) {
+    const business = await prisma.business.findUnique({ where: { slug: spec.slug } });
+    if (!business) continue;
+    if (business.stripeAccountId && business.stripeAccountReady) {
+      // Still there? (The sandbox forgets everything on ./run.sh --reset.)
+      const existing = await stripe.accounts.retrieve(business.stripeAccountId).catch(() => null);
+      if (existing?.charges_enabled) continue;
+    }
+    const account = await stripe.accounts.create({
+      type: 'express',
+      email: inbox(spec.owner),
+      business_profile: { name: spec.name },
+      metadata: { businessId: business.id },
+    });
+    const link = await stripe.accountLinks.create({
+      account: account.id,
+      type: 'account_onboarding',
+      refresh_url: 'http://localhost:3000/dashboard/settings',
+      return_url: 'http://localhost:3000/dashboard/settings',
+    });
+    // The sandbox's onboarding page, submitted as the owner would.
+    const done = await fetch(link.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ name: spec.name, email: inbox(spec.owner) }),
+      redirect: 'manual',
+    });
+    if (done.status !== 303) throw new Error(`Sandbox onboarding failed (${done.status})`);
+    await prisma.business.update({
+      where: { id: business.id },
+      data: { stripeAccountId: account.id, stripeAccountReady: true, onlinePayments: 'OPTIONAL' },
+    });
+    console.log(`  ${spec.name}: card payments on (customers choose card or pay at the business)`);
+  }
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes('--payments')) {
+    await connectPayments();
+    return;
+  }
   const reset = process.argv.includes('--reset');
   const existing = await prisma.user.count({ where: { email: { in: ALL_LOGINS } } });
   if (existing === ALL_LOGINS.length && !reset) {
@@ -202,8 +274,9 @@ async function main(): Promise<void> {
           email: inbox(spec.owner),
           listed: true,
           timezone: ZONE,
-          // Pro, so the staff limit of the Free plan never gets in the way of testing.
-          plan: 'PRO',
+          // Free, so upgrading can be tried with the payments sandbox (Dashboard → Billing).
+          // Their two staff stay; Free only stops adding more.
+          plan: 'FREE',
           memberships: {
             create: [
               { userId: owner.id, role: 'OWNER' },

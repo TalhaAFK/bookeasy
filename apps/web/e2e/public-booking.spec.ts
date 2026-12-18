@@ -35,9 +35,14 @@ test('a customer books a haircut and the time is no longer offered', async ({ pa
   await page.getByLabel('Your name').fill('Bilal Ahmed');
   await page.getByLabel('Email').fill(`bilal-${Date.now()}@example.com`);
   await page.getByLabel('Phone (optional)').fill('+92 300 7654321');
+  // The customer must say how they'll pay.
+  await page.getByRole('button', { name: 'Confirm booking' }).click();
+  await expect(page.getByText('Choose how you’ll pay')).toBeVisible();
+  await page.getByRole('radio', { name: /^Cash/ }).check();
   await page.getByRole('button', { name: 'Confirm booking' }).click();
 
   await expect(page.getByRole('heading', { name: "You're booked!" })).toBeVisible();
+  await expect(page.getByText('Cash at the business')).toBeVisible();
   await expect(page.getByText(stylist, { exact: true })).toBeVisible();
   await expect(page.getByText(new RegExp(`at ${time}$`))).toBeVisible();
 

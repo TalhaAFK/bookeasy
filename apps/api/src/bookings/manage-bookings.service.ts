@@ -12,11 +12,13 @@ import {
   type bookingListQuerySchema,
   type dashboardAvailabilityQuerySchema,
   type manualBookingSchema,
+  type recordPaymentSchema,
   type rescheduleBookingSchema,
   type updateBookingStatusSchema,
 } from '@bookeasy/shared';
 import { ConfigService } from '@nestjs/config';
 import { DateTime } from 'luxon';
+import { CustomerPayments, toPaymentDto } from '../billing/customer-payments.service';
 import type { Env } from '../config/env';
 import type { BusinessContext } from '../businesses/business-access.guard';
 import { isOverlapViolation } from '../common/prisma-exception.filter';
@@ -47,6 +49,7 @@ export class ManageBookingsService {
     private readonly writer: BookingWriter,
     private readonly notifications: NotificationQueue,
     private readonly config: ConfigService<Env, true>,
+    private readonly payments: CustomerPayments,
   ) {}
 
   async list(
@@ -59,6 +62,7 @@ export class ManageBookingsService {
         businessId: ctx.businessId,
         ...(staffId ? { staffId } : {}),
         ...(query.status ? { status: query.status } : {}),
+        ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),
         startAt: {
           ...(query.from ? { gte: new Date(query.from) } : {}),
           ...(query.to ? { lt: new Date(query.to) } : {}),
@@ -142,13 +146,69 @@ export class ManageBookingsService {
     // Conditional on the status we checked, so two people clicking at once can't both win.
     const { count } = await this.prisma.booking.updateMany({
       where: { id: booking.id, status: booking.status },
-      data: { status: next, ...(next === 'CANCELLED' ? { cancelledAt: new Date() } : {}) },
+      data: {
+        status: next,
+        ...(next === 'CANCELLED' ? { cancelledAt: new Date() } : {}),
+        // Confirmed without the card payment: the customer pays at the business instead.
+        ...(booking.status === 'AWAITING_PAYMENT'
+          ? { holdExpiresAt: null, paymentMethod: 'AT_VISIT' as const }
+          : {}),
+      },
     });
     if (count === 0) throw new ConflictException(CHANGED_MEANWHILE);
-    if (next === 'CANCELLED') this.notifications.bookingCancelled(booking.id, 'business');
-    if (next === 'CONFIRMED' && booking.status === 'PENDING') {
+    const wasHold = booking.status === 'AWAITING_PAYMENT';
+    if (next === 'CANCELLED') {
+      await this.payments.afterCancel(booking.id); // refunds a card payment
+      if (!wasHold) this.notifications.bookingCancelled(booking.id, 'business');
+    }
+    if (next === 'CONFIRMED' && wasHold) {
+      await this.payments.closeCheckout(booking.stripeCheckoutSessionId);
+      this.notifications.bookingCreated(booking);
+    } else if (next === 'CONFIRMED' && booking.status === 'PENDING') {
       this.notifications.bookingConfirmed(booking.id);
     }
+    return this.get(ctx, booking.id);
+  }
+
+  /**
+   * Staff record that the customer paid at the business (or undo a mistake). Card payments made
+   * online are recorded by the payment provider and can't be changed here.
+   */
+  async recordPayment(
+    ctx: BusinessContext,
+    bookingId: string,
+    input: Parsed<typeof recordPaymentSchema>,
+  ): Promise<BookingDto> {
+    const booking = await this.findVisible(ctx, bookingId);
+    if (booking.paidVia === 'CARD_ONLINE') {
+      throw new ConflictException(
+        'This booking was paid online by card, so it can’t be changed here',
+      );
+    }
+    if (booking.status === 'CANCELLED' || booking.status === 'AWAITING_PAYMENT') {
+      throw new ConflictException('Only active bookings can be marked as paid');
+    }
+    const { count } = await this.prisma.booking.updateMany({
+      where: { id: booking.id, paymentStatus: booking.paymentStatus, paidVia: booking.paidVia },
+      data:
+        input.status === 'PAID'
+          ? { paymentStatus: 'PAID', paidVia: input.paidVia, paidAt: booking.paidAt ?? new Date() }
+          : { paymentStatus: 'UNPAID', paidVia: null, paidAt: null },
+    });
+    if (count === 0) throw new ConflictException(CHANGED_MEANWHILE);
+    return this.get(ctx, booking.id);
+  }
+
+  async refund(ctx: BusinessContext, bookingId: string): Promise<BookingDto> {
+    const booking = await this.findVisible(ctx, bookingId);
+    if (
+      booking.status !== 'CANCELLED' ||
+      booking.paymentStatus !== 'PAID' ||
+      booking.paidVia !== 'CARD_ONLINE'
+    ) {
+      throw new ConflictException('Only cancelled bookings paid online can be refunded');
+    }
+    await this.payments.retryRefund(booking.id);
     return this.get(ctx, booking.id);
   }
 
@@ -292,5 +352,6 @@ export function toBookingDto(b: BookingWithRelations): BookingDto {
     service: b.service,
     staff: b.staff,
     customer: b.customer,
+    payment: toPaymentDto(b),
   };
 }

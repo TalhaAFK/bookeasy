@@ -8,7 +8,9 @@
     "experimentalDecorators": true,
     "strictPropertyInitialization": false,
     "removeComments": true,
-    "incremental": true
+    "incremental": true,
+    // An application, not a library: nothing imports its types, so no .d.ts files.
+    "declaration": false
   },
   "include": ["src", "test", "prisma"]
 }

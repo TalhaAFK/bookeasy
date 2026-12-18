@@ -3,13 +3,17 @@ import type { BusinessDto, createBusinessSchema, updateBusinessSchema } from '@b
 import { isUniqueViolation } from '../common/prisma-exception.filter';
 import type { Parsed } from '../common/zod';
 import type { Business } from '../generated/prisma/client';
+import { CustomerPayments } from '../billing/customer-payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const SLUG_TAKEN = 'This booking page address is already taken';
 
 @Injectable()
 export class BusinessesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly payments: CustomerPayments,
+  ) {}
 
   /**
    * Creates the business, makes the caller its owner and (for solo businesses) their staff
@@ -48,7 +52,7 @@ export class BusinessesService {
         }
         return created;
       });
-      return toBusinessDto(business);
+      return this.toDto(business);
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException(SLUG_TAKEN);
       throw error;
@@ -56,29 +60,43 @@ export class BusinessesService {
   }
 
   async get(businessId: string): Promise<BusinessDto> {
-    return toBusinessDto(
-      await this.prisma.business.findUniqueOrThrow({ where: { id: businessId } }),
-    );
+    return this.toDto(await this.prisma.business.findUniqueOrThrow({ where: { id: businessId } }));
   }
 
   async update(
     businessId: string,
     input: Parsed<typeof updateBusinessSchema>,
   ): Promise<BusinessDto> {
+    if (input.onlinePayments && input.onlinePayments !== 'OFF') {
+      const current = await this.prisma.business.findUniqueOrThrow({ where: { id: businessId } });
+      if (
+        this.payments.account(current).status !== 'ACTIVE' ||
+        !this.payments.account(current).available
+      ) {
+        throw new ConflictException('Set up a payment account before turning on card payments');
+      }
+    }
     try {
       const business = await this.prisma.business.update({
         where: { id: businessId },
         data: input,
       });
-      return toBusinessDto(business);
+      return this.toDto(business);
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException(SLUG_TAKEN);
       throw error;
     }
   }
+
+  private toDto(b: Business): BusinessDto {
+    return toBusinessDto(b, this.payments.account(b));
+  }
 }
 
-export function toBusinessDto(b: Business): BusinessDto {
+export function toBusinessDto(
+  b: Business,
+  paymentsAccount: BusinessDto['paymentsAccount'],
+): BusinessDto {
   return {
     id: b.id,
     name: b.name,
@@ -94,6 +112,8 @@ export function toBusinessDto(b: Business): BusinessDto {
     minLeadMinutes: b.minLeadMinutes,
     maxAdvanceDays: b.maxAdvanceDays,
     plan: b.plan,
+    onlinePayments: b.onlinePayments,
+    paymentsAccount,
   };
 }
 

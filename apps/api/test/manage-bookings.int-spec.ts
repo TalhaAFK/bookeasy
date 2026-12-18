@@ -374,6 +374,7 @@ describe('Managing bookings from the dashboard (integration)', () => {
         cancelled: 1,
         noShowRate: 1 / 3,
         revenueMinor: 280_000, // 2 completed + today's; no-show and cancellation excluded
+        collectedMinor: 0, // nobody recorded a payment
       });
       expect(res.body.today).toBe(1);
       expect(res.body.upcoming).toBe(todays.startAt > new Date() ? 2 : 1);

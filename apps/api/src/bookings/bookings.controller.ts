@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiConflictResponse, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   bookingListQuerySchema,
   dashboardAvailabilityQuerySchema,
   manualBookingSchema,
+  recordPaymentSchema,
   rescheduleBookingSchema,
   statsQuerySchema,
   updateBookingStatusSchema,
@@ -81,6 +82,30 @@ export class BookingsController {
     @Body(zod(rescheduleBookingSchema)) body: Parsed<typeof rescheduleBookingSchema>,
   ): Promise<BookingDto> {
     return this.bookings.reschedule(ctx, bookingId, body);
+  }
+
+  /** Records an in-person payment (cash, card machine, bank transfer), or undoes it. */
+  @Patch(':bookingId/payment')
+  @ApiZodBody(recordPaymentSchema)
+  @ApiConflictResponse({ description: 'Paid online, or cancelled' })
+  recordPayment(
+    @CurrentBusiness() ctx: BusinessContext,
+    @Param('bookingId', UuidParamPipe) bookingId: string,
+    @Body(zod(recordPaymentSchema)) body: Parsed<typeof recordPaymentSchema>,
+  ): Promise<BookingDto> {
+    return this.bookings.recordPayment(ctx, bookingId, body);
+  }
+
+  /** Refunds a cancelled booking paid online whose automatic refund didn't go through. */
+  @Post(':bookingId/refund')
+  @Roles('OWNER')
+  @HttpCode(200)
+  @ApiConflictResponse({ description: 'Not a cancelled booking paid online' })
+  refund(
+    @CurrentBusiness() ctx: BusinessContext,
+    @Param('bookingId', UuidParamPipe) bookingId: string,
+  ): Promise<BookingDto> {
+    return this.bookings.refund(ctx, bookingId);
   }
 }
 

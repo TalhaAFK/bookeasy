@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { canCancelOnline, type ManagedBookingDto } from '@bookeasy/shared';
+import { canCancelOnline, type ManagedBookingDto, type PaymentRedirectDto } from '@bookeasy/shared';
+import { CustomerPayments, toPaymentDto } from '../billing/customer-payments.service';
 import { hashToken } from '../manage-links/manage-links.service';
 import { NotificationQueue } from '../notifications/notification-queue';
 import { PrismaService } from '../prisma/prisma.service';
@@ -21,10 +22,22 @@ export class ManageBookingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationQueue,
+    private readonly payments: CustomerPayments,
   ) {}
 
   async get(token: string): Promise<ManagedBookingDto> {
-    return toDto(await this.find(token));
+    const booking = await this.find(token);
+    if (booking.status === 'AWAITING_PAYMENT') {
+      // Back from paying: confirm it now if the provider's webhook hasn't arrived yet.
+      await this.payments.catchUp(booking);
+      return toDto(await this.find(token));
+    }
+    return toDto(booking);
+  }
+
+  /** The payment page for a booking whose card payment isn't finished. */
+  async pay(token: string): Promise<PaymentRedirectDto> {
+    return this.payments.payUrl(await this.find(token));
   }
 
   async cancel(token: string): Promise<ManagedBookingDto> {
@@ -38,12 +51,17 @@ export class ManageBookingService {
     // Conditional on the status we checked, so it can't race with the business changing it.
     const { count } = await this.prisma.booking.updateMany({
       where: { id: booking.id, status: booking.status },
-      data: { status: 'CANCELLED', cancelledAt: new Date() },
+      data: { status: 'CANCELLED', cancelledAt: new Date(), holdExpiresAt: null },
     });
     if (count === 0) {
       throw new ConflictException('This booking was just changed. Refresh to see it.');
     }
-    this.notifications.bookingCancelled(booking.id, 'customer');
+    // Refund a card payment (or close an unfinished checkout) before the email says so.
+    await this.payments.afterCancel(booking.id);
+    // An unpaid hold was never confirmed, so there's nobody to tell.
+    if (booking.status !== 'AWAITING_PAYMENT') {
+      this.notifications.bookingCancelled(booking.id, 'customer');
+    }
     return this.get(token);
   }
 
@@ -82,5 +100,8 @@ function toDto(b: Found): ManagedBookingDto {
     staff: b.staff,
     customer: b.customer,
     canCancel: canCancelOnline({ status: b.status, start: b.startAt }),
+    payment: toPaymentDto(b),
+    canPay: b.status === 'AWAITING_PAYMENT' && b.stripeCheckoutSessionId !== null,
+    holdExpiresAt: b.holdExpiresAt?.toISOString() ?? null,
   };
 }
