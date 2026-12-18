@@ -3,6 +3,9 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { BellRing, CalendarCheck2, MessagesSquare, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
+import { Suspense } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
+import { BusinessDirectory } from './business-directory';
 
 const features = [
   {
@@ -30,7 +33,7 @@ const features = [
   },
 ];
 
-export default function HomePage() {
+export default function HomePage({ searchParams }: PageProps<'/'>) {
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-16 px-6 py-6 sm:pb-24">
       <header className="flex items-center justify-between">
@@ -38,9 +41,14 @@ export default function HomePage() {
           <CalendarCheck2 className="size-5" aria-hidden />
           BookEasy
         </span>
-        <Link href="/login" className={buttonVariants({ variant: 'ghost' })}>
-          Log in
-        </Link>
+        <nav className="flex items-center gap-1" aria-label="Main">
+          <Link href="/#book" className={buttonVariants({ variant: 'ghost' })}>
+            Book an appointment
+          </Link>
+          <Link href="/login" className={buttonVariants({ variant: 'ghost' })}>
+            Log in
+          </Link>
+        </nav>
       </header>
 
       <section className="flex flex-col items-start gap-6">
@@ -56,6 +64,9 @@ export default function HomePage() {
           <Link href="/register" className={buttonVariants({ size: 'lg' })}>
             Get started free
           </Link>
+          <Link href="/#book" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
+            Book an appointment
+          </Link>
           <Link href="/login" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
             Try the demo
           </Link>
@@ -63,6 +74,27 @@ export default function HomePage() {
             API docs
           </a>
         </div>
+      </section>
+
+      <section id="book" className="grid scroll-mt-6 gap-4" aria-labelledby="book-heading">
+        <div className="grid gap-1">
+          <h2 id="book-heading" className="text-2xl font-semibold tracking-tight">
+            Book an appointment
+          </h2>
+          <p className="text-muted-foreground">
+            Pick a business to see its services and free times. No account needed.
+          </p>
+        </div>
+        <Suspense
+          fallback={
+            <div className="grid gap-3 sm:grid-cols-2" aria-busy="true" aria-label="Loading">
+              <Skeleton className="h-28" />
+              <Skeleton className="h-28" />
+            </div>
+          }
+        >
+          <BusinessDirectory searchParams={searchParams} />
+        </Suspense>
       </section>
 
       <section id="features" className="grid gap-4 sm:grid-cols-2">
