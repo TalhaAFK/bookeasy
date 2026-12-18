@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { timeZoneSchema } from './time.js';
+import { emailSchema } from './auth.js';
 
 /** Paths the public site uses itself, so no business can claim them as its slug. */
 const RESERVED_SLUGS = new Set(['admin', 'api', 'app', 'dashboard', 'login', 'register', 'new']);
@@ -32,6 +33,11 @@ const businessFields = {
   slug: slugSchema,
   timezone: timeZoneSchema,
   phone: z.string().trim().max(30).optional(),
+  /** Notifications and customers' replies go here. A blank field clears it. */
+  email: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    emailSchema.nullable().optional(),
+  ),
   address: z.string().trim().max(200).optional(),
   autoConfirm: z.boolean(),
   slotStepMinutes: z.union([
@@ -71,6 +77,7 @@ export interface BusinessDto {
   timezone: string;
   currency: string;
   phone: string | null;
+  email: string | null;
   address: string | null;
   autoConfirm: boolean;
   slotStepMinutes: number;

@@ -102,6 +102,20 @@ export interface BookingConfirmationDto {
   service: { name: string; durationMinutes: number; priceMinor: number; currency: string };
   staff: { displayName: string };
   customer: { name: string; email: string };
-  /** Secret for the customer's manage/cancel link (M5). Shown once; only its hash is stored. */
+  /** Secret for the customer's manage/cancel page, /booking/<token>. Only its hash is stored. */
   manageToken: string;
+}
+
+/** What the customer's manage page (`GET /public/bookings/:token`) shows. */
+export interface ManagedBookingDto {
+  status: BookingStatus;
+  start: string;
+  end: string;
+  timezone: string;
+  business: { name: string; slug: string; phone: string | null; address: string | null };
+  service: { name: string; durationMinutes: number; priceMinor: number; currency: string };
+  staff: { displayName: string };
+  customer: { name: string };
+  /** Upcoming and not cancelled: the customer can still cancel online. */
+  canCancel: boolean;
 }

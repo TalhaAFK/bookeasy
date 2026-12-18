@@ -40,6 +40,11 @@ export function canReschedule(booking: BookingState, now: Date = new Date()): bo
   return active && new Date(booking.start).getTime() > now.getTime();
 }
 
+/** Customers can cancel from their manage link until the appointment starts. */
+export function canCancelOnline(booking: BookingState, now: Date = new Date()): boolean {
+  return canReschedule(booking, now);
+}
+
 /** Empty form fields arrive as ""; treat them as absent. */
 const blankToUndefined = (value: unknown) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
