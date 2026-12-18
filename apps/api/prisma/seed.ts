@@ -14,6 +14,8 @@ config({ path: '../../.env', quiet: true });
 
 export const DEMO = {
   slug: 'glow-salon',
+  /** The owner's second business, to show the business switcher. */
+  secondSlug: 'fade-barbers',
   owner: { email: 'demo@bookeasy.app', password: 'demo-password', name: 'Ayesha Khan' },
   staff: { email: 'hamza@bookeasy.app', password: 'demo-password', name: 'Hamza Ali' },
 };
@@ -155,7 +157,7 @@ function statusFor(past: boolean, r: number) {
 async function main(): Promise<void> {
   await prisma.$transaction(async (tx) => {
     // Cascades remove memberships, staff, services, hours, time off and refresh tokens.
-    await tx.business.deleteMany({ where: { slug: DEMO.slug } });
+    await tx.business.deleteMany({ where: { slug: { in: [DEMO.slug, DEMO.secondSlug] } } });
     await tx.user.deleteMany({ where: { email: { in: [DEMO.owner.email, DEMO.staff.email] } } });
 
     const [ownerHash, staffHash] = await Promise.all([
@@ -254,9 +256,51 @@ async function main(): Promise<void> {
       { staff: hamza, services: [haircut, beard] },
       { staff: zara, services: [haircut, facial, blowDry] },
     ]);
+
+    // The same owner also runs a barber shop: one login, two businesses (switch in the menu).
+    // Created second, so the salon stays the default business for the demo login.
+    const barbers = await tx.business.create({
+      data: {
+        slug: DEMO.secondSlug,
+        name: 'Fade & Co Barbers',
+        timezone: ZONE,
+        phone: '+92 321 7654321',
+        address: 'MM Alam Road, Lahore',
+        plan: 'PRO',
+        memberships: { create: { userId: owner.id, role: 'OWNER' } },
+      },
+    });
+    const barberService = (name: string, durationMinutes: number, rupees: number) =>
+      tx.service.create({
+        data: { businessId: barbers.id, name, durationMinutes, priceMinor: rupees * 100 },
+      });
+    const cut = await barberService('Haircut', 30, 600);
+    const shave = await barberService('Hot towel shave', 30, 500);
+    const fade = await barberService('Skin fade', 45, 900);
+    const barber = (displayName: string, serviceIds: string[]) =>
+      tx.staffMember.create({
+        data: {
+          businessId: barbers.id,
+          displayName,
+          services: { create: serviceIds.map((serviceId) => ({ serviceId })) },
+          workingHours: {
+            create: SALON_WEEK.map((i) => ({
+              weekday: i.weekday,
+              startMinute: hm(i.start),
+              endMinute: hm(i.end),
+            })),
+          },
+        },
+      });
+    const bilal = await barber('Bilal', [cut.id, shave.id, fade.id]);
+    const usman = await barber('Usman', [cut.id, fade.id]);
+    await seedBookings(tx, barbers.id, [
+      { staff: bilal, services: [cut, shave, fade] },
+      { staff: usman, services: [cut, fade] },
+    ]);
   });
 
-  console.log(`Seeded "${DEMO.slug}".`);
+  console.log(`Seeded "${DEMO.slug}" and "${DEMO.secondSlug}" (same owner).`);
   console.log(`  Owner: ${DEMO.owner.email} / ${DEMO.owner.password}`);
   console.log(`  Staff: ${DEMO.staff.email} / ${DEMO.staff.password}`);
 }

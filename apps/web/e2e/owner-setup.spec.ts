@@ -109,3 +109,19 @@ test('staff see a read-only catalogue and no settings', async ({ page }) => {
   await expect(page.getByRole('cell', { name: 'Haircut' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add service' })).toHaveCount(0);
 });
+
+test('staff can neither pick nor add a business', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('hamza@bookeasy.app');
+  await page.getByLabel('Password').fill('demo-password');
+  await page.getByRole('button', { name: 'Log in' }).click();
+
+  await expect(page.getByText("You're on the team at Glow Salon & Spa.")).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Business' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Add a business' })).toHaveCount(0);
+
+  // Typing the address sends them back to the overview.
+  await page.goto('/dashboard/businesses/new');
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole('heading', { name: 'Add a business' })).toHaveCount(0);
+});

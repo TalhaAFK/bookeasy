@@ -42,6 +42,10 @@ export class AuthService {
   }
 
   async login(input: LoginInput): Promise<Session> {
+    // TEMP(test-accounts): blank passwords are for the local test accounts only.
+    if (input.password === '' && this.config.get('NODE_ENV', { infer: true }) === 'production') {
+      throw new UnauthorizedException(INVALID_CREDENTIALS);
+    }
     const user = await this.prisma.user.findUnique({ where: { email: input.email } });
     const valid = user
       ? await this.passwords.verify(user.passwordHash, input.password)

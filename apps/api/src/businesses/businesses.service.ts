@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import type { BusinessDto, createBusinessSchema, updateBusinessSchema } from '@bookeasy/shared';
 import { isUniqueViolation } from '../common/prisma-exception.filter';
 import type { Parsed } from '../common/zod';
@@ -14,8 +14,18 @@ export class BusinessesService {
   /**
    * Creates the business, makes the caller its owner and (for solo businesses) their staff
    * profile — in one transaction, so a failure never leaves a business without an owner.
+   *
+   * Only owners add businesses: a new sign-up (no business yet) creates their first one, and an
+   * owner can add more, but a login that is only staff somewhere can't open businesses.
    */
   async create(userId: string, input: Parsed<typeof createBusinessSchema>): Promise<BusinessDto> {
+    const roles = await this.prisma.membership.findMany({
+      where: { userId },
+      select: { role: true },
+    });
+    if (roles.length > 0 && !roles.some((m) => m.role === 'OWNER')) {
+      throw new ForbiddenException('Only business owners can add a business');
+    }
     const { ownerIsStaff, ...fields } = input;
     try {
       const business = await this.prisma.$transaction(async (tx) => {

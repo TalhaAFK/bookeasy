@@ -51,7 +51,8 @@ model User {
 
   memberships   Membership[]
   refreshTokens RefreshToken[]
-  staffProfile  StaffMember?
+  /// One per business the user takes appointments in.
+  staffProfiles StaffMember[]
 
   @@map("users")
 }
@@ -116,11 +117,12 @@ model Membership {
   @@map("memberships")
 }
 
-/// A person who takes appointments. May or may not have a login (userId).
+/// A person who takes appointments. May or may not have a login (userId). One person can work
+/// in several businesses (e.g. an owner with two shops), with one profile in each.
 model StaffMember {
   id          String   @id @default(uuid(7)) @db.Uuid
   businessId  String   @map("business_id") @db.Uuid
-  userId      String?  @unique @map("user_id") @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid
   displayName String   @map("display_name")
   email       String?
   isActive    Boolean  @default(true) @map("is_active")
@@ -134,6 +136,7 @@ model StaffMember {
   timeOff      TimeOff[]
   bookings     Booking[]
 
+  @@unique([businessId, userId])
   @@index([businessId])
   @@map("staff_members")
 }

@@ -71,6 +71,73 @@ describe('Businesses, services, staff, hours and time off (integration)', () => 
     });
   });
 
+  describe('one person, several businesses', () => {
+    it('lets an owner run several businesses, each with its own data', async () => {
+      const owner = await registerUser(app, 'Ali');
+      const salon = await createBusiness(owner, { name: 'Ali Salon' });
+      const barbers = await createBusiness(owner, { name: 'Ali Barbers' });
+
+      // Listed oldest first, so the dashboard's default stays stable.
+      const me = await as(owner).get('/auth/me').expect(200);
+      expect(me.body.memberships).toEqual([
+        { role: 'OWNER', business: { id: salon.id, name: 'Ali Salon', slug: salon.slug } },
+        { role: 'OWNER', business: { id: barbers.id, name: 'Ali Barbers', slug: barbers.slug } },
+      ]);
+
+      await as(owner)
+        .post(`/businesses/${barbers.id}/services`, {
+          name: 'Fade',
+          durationMinutes: 30,
+          priceMinor: 60_000,
+        })
+        .expect(201);
+      const salonServices = await as(owner).get(`/businesses/${salon.id}/services`).expect(200);
+      const barberServices = await as(owner).get(`/businesses/${barbers.id}/services`).expect(200);
+      expect(salonServices.body).toEqual([]);
+      expect((barberServices.body as { name: string }[]).map((s) => s.name)).toEqual(['Fade']);
+    });
+
+    it('lets only owners add businesses, not staff', async () => {
+      const boss = await registerUser(app, 'Boss');
+      const { id: salonId } = await createBusiness(boss, { ownerIsStaff: false });
+      const staff = await as(boss)
+        .post(`/businesses/${salonId}/staff`, { displayName: 'Hamza' })
+        .expect(201);
+      const email = `${unique('hamza')}@example.com`;
+      await as(boss)
+        .post(`/businesses/${salonId}/staff/${staff.body.id as string}/account`, {
+          email,
+          password: 'temporary-pass-1',
+        })
+        .expect(201);
+      const client = newClient(app);
+      const login = await client
+        .post(`${API}/auth/login`)
+        .send({ email, password: 'temporary-pass-1' })
+        .expect(200);
+      const hamza: TestUser = {
+        client,
+        token: login.body.accessToken as string,
+        email,
+        password: '',
+      };
+
+      // Staff can't open a business; the owner can add another one.
+      await as(hamza)
+        .post('/businesses', { name: 'Hamza Cuts', slug: unique('hamza-cuts') })
+        .expect(403);
+      const me = await as(hamza).get('/auth/me').expect(200);
+      expect(
+        (me.body.memberships as { role: string; business: { id: string } }[]).map((m) => [
+          m.business.id,
+          m.role,
+        ]),
+      ).toEqual([[salonId, 'STAFF']]);
+      await as(hamza).patch(`/businesses/${salonId}`, { phone: '0300 1112223' }).expect(403);
+      await createBusiness(boss, { name: 'Boss Barbers' });
+    });
+  });
+
   describe('tenant isolation', () => {
     it('hides another business entirely — even its existence', async () => {
       const alice = await registerUser(app);

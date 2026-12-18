@@ -16,7 +16,7 @@ import { BusinessesService } from './businesses.service';
 export class BusinessesController {
   constructor(private readonly businesses: BusinessesService) {}
 
-  /** Any signed-in user can create a business and becomes its owner. */
+  /** A new user (no business yet) or an owner can create a business and becomes its owner. */
   @ApiBearerAuth()
   @Post()
   @ApiZodBody(createBusinessSchema)
