@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page, test } from '@playwright/test';
+import { expect, request, type APIRequestContext, type Page, test } from '@playwright/test';
 
 const API = 'http://localhost:4000/api/v1';
 const SANDBOX = process.env.PAY_SANDBOX_URL ?? 'http://localhost:8026';
@@ -61,7 +61,11 @@ test('a customer pays by card when booking; another pays at the business in cash
   page,
 }, testInfo) => {
   const id = `${testInfo.project.name}-${Date.now().toString(36)}`;
-  const salon = await newSalon(page.request, id);
+  // Set up through the API in its own context: page.request shares the browser's cookies, and the
+  // sign-up's session cookie would log the browser in before the test does.
+  const api = await request.newContext();
+  const salon = await newSalon(api, id);
+  await api.dispose();
 
   // The owner sets up card payments in Settings.
   await page.goto('/login');
