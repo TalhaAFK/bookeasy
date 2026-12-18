@@ -40,6 +40,8 @@ const businessFields = {
   ),
   address: z.string().trim().max(200).optional(),
   autoConfirm: z.boolean(),
+  /** Show the business in "Book an appointment" on the BookEasy home page. */
+  listed: z.boolean(),
   slotStepMinutes: z.union([
     z.literal(5),
     z.literal(10),
@@ -59,6 +61,7 @@ export const createBusinessSchema = z.object({
   ...businessFields,
   timezone: businessFields.timezone.default('Asia/Karachi'),
   autoConfirm: businessFields.autoConfirm.default(true),
+  listed: businessFields.listed.default(false),
   slotStepMinutes: businessFields.slotStepMinutes.default(15),
   minLeadMinutes: businessFields.minLeadMinutes.default(60),
   maxAdvanceDays: businessFields.maxAdvanceDays.default(60),
@@ -80,8 +83,22 @@ export interface BusinessDto {
   email: string | null;
   address: string | null;
   autoConfirm: boolean;
+  listed: boolean;
   slotStepMinutes: number;
   minLeadMinutes: number;
   maxAdvanceDays: number;
   plan: 'FREE' | 'PRO';
+}
+
+/** `GET /public/businesses?q=`: the home page's list of businesses taking bookings. */
+export const directoryQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+});
+
+export interface DirectoryBusinessDto {
+  name: string;
+  slug: string;
+  address: string | null;
+  /** Names of bookable services, alphabetical. */
+  services: string[];
 }
