@@ -76,6 +76,10 @@ jobs:
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 20
+      # Catches the app's emails; the booking-emails test reads them through its API.
+      mailpit:
+        image: axllent/mailpit:latest
+        ports: ['1025:1025', '8025:8025']
     env:
       # Production builds of both apps, as close to the deployed setup as CI allows.
       NODE_ENV: production

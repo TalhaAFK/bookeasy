@@ -93,6 +93,55 @@ with its own booking page, services, staff and bookings, and the menu's business
 between them. Both are for owners only: a staff login works in its one business and can't add
 or pick businesses (the API refuses business creation for staff-only logins too).
 
+## Emails
+
+Every email the app sends lands in **Mailpit**, a local test inbox: open
+<http://localhost:8025> (also linked as **Test inbox** in the dashboard menu in development).
+Nothing reaches a real inbox, so any address works, including made-up customer emails.
+
+| When                                      | Customer gets                                                 | Business gets\*          |
+| ----------------------------------------- | ------------------------------------------------------------- | ------------------------ |
+| Someone books on the public page          | Confirmation (or "request received" if manual approval is on) | New booking (or request) |
+| The business confirms a pending booking   | "Your booking is confirmed"                                   | –                        |
+| The business adds a booking with an email | Confirmation                                                  | –                        |
+| The business moves a booking              | New time                                                      | –                        |
+| The business cancels                      | Cancellation                                                  | –                        |
+| The customer cancels from their link      | Cancellation receipt                                          | Cancelled by customer    |
+| 24 hours before the appointment           | Reminder                                                      | –                        |
+
+\*To the business email (Settings; it starts as the owner's login email) and to the staff
+member the booking is with, if their profile has an email. Customer emails reply to the business.
+
+Every customer email links to **/booking/&lt;secret&gt;**, where they can see and cancel their
+booking without an account. Emails are sent by a background worker (BullMQ on Redis), so a slow
+mail server never slows a booking down; failed sends are retried for about 5 minutes, and a
+sweeper re-queues any reminder that went missing. See
+[ADR 0010](docs/adr/0010-email-notifications.md).
+
+The temporary test accounts (`b1`, `b1_s1`, …) aren't email addresses, so their notifications go
+to `b1@bookeasy.test`, `b1_s1@bookeasy.test` and so on; open those in Mailpit.
+
+### Sending real email (Gmail, Brevo, …)
+
+Only `.env` changes; restart the API afterwards. For Gmail:
+
+1. Turn on 2-Step Verification for the Google account, then create an **app password** at
+   <https://myaccount.google.com/apppasswords>.
+2. Set:
+
+   ```bash
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=465
+   SMTP_SECURE=true
+   SMTP_USER=you@gmail.com
+   SMTP_PASS=abcdefghijklmnop   # the 16-character app password, without spaces
+   MAIL_FROM=you@gmail.com      # Gmail only sends as the signed-in address
+   ```
+
+Any other SMTP provider works the same way (Brevo: `smtp-relay.brevo.com`, port 587,
+`SMTP_SECURE=false`). Real emails then go to real addresses, so use your own addresses as
+customers while testing. Set `SMTP_HOST=localhost` and `SMTP_PORT=1025` to go back to Mailpit.
+
 ## Data model
 
 `apps/api/prisma/schema.prisma` is the source of truth. Every business-owned row carries a
@@ -143,6 +192,7 @@ erDiagram
     uuid id PK
     string slug UK "public booking page"
     string timezone "IANA, default Asia/Karachi"
+    string email "booking notifications, reply-to"
     bool autoConfirm
     int slotStepMinutes
     enum plan "FREE | PRO"
@@ -197,6 +247,7 @@ erDiagram
     enum source "WEB | ASSISTANT | DASHBOARD"
     int priceMinor "price when booked"
     timestamptz cancelledAt
+    timestamptz reminderSentAt "claimed before sending"
     string manageTokenHash UK "SHA-256, never the token"
   }
 ```
