@@ -144,6 +144,8 @@ async function ensureInboxes(): Promise<void> {
       where: { slug: spec.slug, email: null },
       data: { email: inbox(spec.owner) },
     });
+    // Listed on the home page, so customers can find them there.
+    await prisma.business.updateMany({ where: { slug: spec.slug }, data: { listed: true } });
     for (const login of spec.staff) {
       await prisma.staffMember.updateMany({
         where: { business: { slug: spec.slug }, email: login },
@@ -198,6 +200,7 @@ async function main(): Promise<void> {
           slug: spec.slug,
           name: spec.name,
           email: inbox(spec.owner),
+          listed: true,
           timezone: ZONE,
           // Pro, so the staff limit of the Free plan never gets in the way of testing.
           plan: 'PRO',

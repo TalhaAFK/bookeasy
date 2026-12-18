@@ -87,6 +87,8 @@ model Business {
   email           String?
   address         String?
   autoConfirm     Boolean  @default(true) @map("auto_confirm")
+  /// Shown in the "Book an appointment" list on the BookEasy home page (the owner opts in).
+  listed          Boolean  @default(false)
   slotStepMinutes Int      @default(15) @map("slot_step_minutes")
   minLeadMinutes  Int      @default(60) @map("min_lead_minutes")
   maxAdvanceDays  Int      @default(60) @map("max_advance_days")

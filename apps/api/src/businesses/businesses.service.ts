@@ -89,6 +89,7 @@ export function toBusinessDto(b: Business): BusinessDto {
     email: b.email,
     address: b.address,
     autoConfirm: b.autoConfirm,
+    listed: b.listed,
     slotStepMinutes: b.slotStepMinutes,
     minLeadMinutes: b.minLeadMinutes,
     maxAdvanceDays: b.maxAdvanceDays,

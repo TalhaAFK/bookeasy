@@ -179,6 +179,7 @@ async function main(): Promise<void> {
         phone: '+92 300 1234567',
         address: 'Main Boulevard, Gulberg III, Lahore',
         email: DEMO.owner.email,
+        listed: true,
         // Three staff exceeds the Free plan, so the demo runs on Pro.
         plan: 'PRO',
         memberships: {
@@ -268,6 +269,7 @@ async function main(): Promise<void> {
         phone: '+92 321 7654321',
         address: 'MM Alam Road, Lahore',
         email: DEMO.owner.email,
+        listed: true,
         plan: 'PRO',
         memberships: { create: { userId: owner.id, role: 'OWNER' } },
       },
