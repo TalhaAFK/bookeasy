@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ONLINE_PAYMENTS, type OnlinePayments, type PaymentsAccountDto } from './payments.js';
 import { timeZoneSchema } from './time.js';
 import { emailSchema } from './auth.js';
 
@@ -55,6 +56,8 @@ const businessFields = {
     .min(0)
     .max(7 * 24 * 60),
   maxAdvanceDays: z.number().int().min(1).max(365),
+  /** Card payments when booking; anything but OFF needs an active payment account. */
+  onlinePayments: z.enum(ONLINE_PAYMENTS),
 };
 
 export const createBusinessSchema = z.object({
@@ -65,6 +68,8 @@ export const createBusinessSchema = z.object({
   slotStepMinutes: businessFields.slotStepMinutes.default(15),
   minLeadMinutes: businessFields.minLeadMinutes.default(60),
   maxAdvanceDays: businessFields.maxAdvanceDays.default(60),
+  /** Card payments need a payment account first, which a new business doesn't have. */
+  onlinePayments: z.literal('OFF').default('OFF'),
   /** Solo businesses: the owner also takes appointments, so create a staff profile for them. */
   ownerIsStaff: z.boolean().default(true),
 });
@@ -88,6 +93,8 @@ export interface BusinessDto {
   minLeadMinutes: number;
   maxAdvanceDays: number;
   plan: 'FREE' | 'PRO';
+  onlinePayments: OnlinePayments;
+  paymentsAccount: PaymentsAccountDto;
 }
 
 /** `GET /public/businesses?q=`: the home page's list of businesses taking bookings. */

@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { emailSchema } from './auth.js';
+import { PAYMENT_METHODS, type OnlinePayments, type PaymentDto } from './payments.js';
 
 export const BOOKING_STATUSES = [
+  /** Held for an online card payment; confirmed when it goes through, released if it doesn't. */
+  'AWAITING_PAYMENT',
   'PENDING',
   'CONFIRMED',
   'CANCELLED',
@@ -50,6 +53,8 @@ export const createBookingSchema = z.object({
     phone: optionalText(30),
   }),
   notes: optionalText(500),
+  /** Ignored unless the business takes card payments (and forced to ONLINE if it requires them). */
+  paymentMethod: z.enum(PAYMENT_METHODS).default('AT_VISIT'),
 });
 export type CreateBookingInput = z.input<typeof createBookingSchema>;
 
@@ -76,6 +81,8 @@ export interface PublicBusinessDto {
   phone: string | null;
   address: string | null;
   maxAdvanceDays: number;
+  /** Whether customers can, or must, pay by card when booking. */
+  onlinePayments: OnlinePayments;
   /** False when the business's Free plan has used this month's online bookings. */
   acceptingOnlineBookings: boolean;
   /** Active services that at least one active staff member performs. */
@@ -97,7 +104,7 @@ export interface AvailabilityDto {
 
 export interface BookingConfirmationDto {
   id: string;
-  status: Extract<BookingStatus, 'PENDING' | 'CONFIRMED'>;
+  status: Extract<BookingStatus, 'AWAITING_PAYMENT' | 'PENDING' | 'CONFIRMED'>;
   start: string;
   end: string;
   timezone: string;
@@ -106,6 +113,9 @@ export interface BookingConfirmationDto {
   customer: { name: string; email: string };
   /** Secret for the customer's manage/cancel page, /booking/<token>. Only its hash is stored. */
   manageToken: string;
+  payment: PaymentDto;
+  /** For a card payment: the payment page to send the customer to now. */
+  checkoutUrl: string | null;
 }
 
 /** What the customer's manage page (`GET /public/bookings/:token`) shows. */
@@ -120,4 +130,9 @@ export interface ManagedBookingDto {
   customer: { name: string };
   /** Upcoming and not cancelled: the customer can still cancel online. */
   canCancel: boolean;
+  payment: PaymentDto;
+  /** Waiting for a card payment that the customer can still make (POST …/pay). */
+  canPay: boolean;
+  /** Until when the slot is held for the card payment. */
+  holdExpiresAt: string | null;
 }

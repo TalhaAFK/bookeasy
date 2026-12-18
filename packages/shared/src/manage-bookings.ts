@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { emailSchema } from './auth.js';
 import { BOOKING_STATUSES, localDateSchema, type BookingStatus } from './booking.js';
+import { PAYMENT_STATUSES, type PaymentDto } from './payments.js';
 
 export const BOOKING_SOURCES = ['WEB', 'ASSISTANT', 'DASHBOARD'] as const;
 export type BookingSource = (typeof BOOKING_SOURCES)[number];
@@ -13,6 +14,8 @@ export type BookingSource = (typeof BOOKING_SOURCES)[number];
  * COMPLETED and NO_SHOW can be swapped to correct a mis-click.
  */
 export const BOOKING_TRANSITIONS: Record<BookingStatus, readonly BookingStatus[]> = {
+  // Confirming without the card payment means the customer pays at the business instead.
+  AWAITING_PAYMENT: ['CONFIRMED', 'CANCELLED'],
   PENDING: ['CONFIRMED', 'CANCELLED', 'COMPLETED', 'NO_SHOW'],
   CONFIRMED: ['CANCELLED', 'COMPLETED', 'NO_SHOW'],
   COMPLETED: ['NO_SHOW'],
@@ -40,8 +43,12 @@ export function canReschedule(booking: BookingState, now: Date = new Date()): bo
   return active && new Date(booking.start).getTime() > now.getTime();
 }
 
-/** Customers can cancel from their manage link until the appointment starts. */
+/**
+ * Customers can cancel from their manage link until the appointment starts, including a
+ * booking whose card payment they haven't finished.
+ */
 export function canCancelOnline(booking: BookingState, now: Date = new Date()): boolean {
+  if (booking.status === 'AWAITING_PAYMENT') return true;
   return canReschedule(booking, now);
 }
 
@@ -60,6 +67,7 @@ export const bookingListQuerySchema = z.object({
   to: z.iso.datetime({ offset: true }).optional(),
   status: z.enum(BOOKING_STATUSES).optional(),
   staffId: z.uuid().optional(),
+  paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
   order: z.enum(['asc', 'desc']).default('asc'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
@@ -132,6 +140,7 @@ export interface BookingDto {
   service: { id: string; name: string; durationMinutes: number };
   staff: { id: string; displayName: string };
   customer: { id: string; name: string; email: string | null; phone: string | null };
+  payment: PaymentDto;
 }
 
 export interface StatsWeekDto {
@@ -144,6 +153,8 @@ export interface StatsWeekDto {
   cancelled: number;
   /** Price of bookings that weren't cancelled or no-shows (minor units). */
   revenueMinor: number;
+  /** Price of bookings marked paid (minor units): money actually received. */
+  collectedMinor: number;
 }
 
 export interface StatsDto {
@@ -159,6 +170,7 @@ export interface StatsDto {
     /** NO_SHOW / (COMPLETED + NO_SHOW): only bookings whose outcome was recorded. Null if none. */
     noShowRate: number | null;
     revenueMinor: number;
+    collectedMinor: number;
   };
   /** Non-cancelled bookings starting today (business's time zone). */
   today: number;
