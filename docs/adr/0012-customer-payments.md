@@ -15,8 +15,10 @@ default, and card payments must be something a business opts into.
 
 **Every booking has a payment state**, separate from its status: `paymentMethod` (`ONLINE` or
 `AT_VISIT`), `paymentStatus` (`UNPAID`, `PAID`, `REFUNDED`), and for paid bookings `paidVia`
-(`CARD_ONLINE`, `CASH`, `CARD` for a card machine, `BANK_TRANSFER`) and `paidAt`. Staff record
-in-person payments with **Mark paid** (and can undo it); online card payments are only ever set by
+(`CARD_ONLINE`, `CASH`, `CARD` for a card machine, `BANK_TRANSFER`) and `paidAt`. Customers paying at
+the business say how when they book (`plannedPaidVia`: cash, card machine or bank transfer); it
+shows on the booking and is suggested first when staff record the payment with **Mark paid**
+(which they can undo); online card payments are only ever set by
 the payment provider, so staff can't overwrite them. The dashboard filters by payment state, and
 stats report **collected** money (bookings marked paid) next to the revenue estimate. Existing
 completed bookings were backfilled as paid with an unknown method; everything else starts unpaid.

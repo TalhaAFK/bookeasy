@@ -251,8 +251,13 @@ opens a simulated onboarding page, the customer pays on the sandbox checkout wit
 the sandbox lists each business's account, every customer payment and refund, and checkouts still
 waiting to be paid (**Expire now** pretends the customer never paid).
 
-To try it: log in as `b1`, open **Settings**, click **Set up card payments**, finish the sandbox
-form, choose **Customer chooses**, then book on `/b/test-b1` with "Pay now by card".
+Every customer is asked **How will you pay?** when booking: cash, card at the business or bank
+transfer, plus **Pay now by card** if the business takes card payments. Their answer shows on the
+booking ("Unpaid · will pay cash"), and **Mark paid** suggests it.
+
+To try it: the test businesses (`/b/test-b1`, `/b/test-b2`) already take card payments; `./run.sh`
+sets up their sandbox payment accounts once the sandbox is running. Book there with "Pay now by
+card", or log in as `b1` and change it under **Settings → Card payments**.
 
 With real Stripe, also turn on **Connect** in the Stripe dashboard and add the webhook events
 `checkout.session.expired` and `account.updated`. Stripe Connect doesn't support businesses based

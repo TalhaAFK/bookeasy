@@ -147,5 +147,17 @@ if $OPEN_BROWSER && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
   open_browser_when_ready &
 fi
 
+# TEMP(test-accounts): once the payments sandbox answers, give the test businesses a working
+# payment account so their booking pages offer "Pay now by card" (skipped if already done).
+connect_test_payments_when_ready() {
+  local deadline=$((SECONDS + 300))
+  until curl -fsS -o /dev/null --max-time 5 http://localhost:8026/sandbox/version; do
+    ((SECONDS > deadline)) && return
+    sleep 2
+  done
+  pnpm --silent --filter @bookeasy/api db:test-accounts --payments 2>&1 | grep -v '^\$' || true
+}
+connect_test_payments_when_ready &
+
 step "Starting web, API and the payments sandbox in watch mode (Ctrl+C to stop)"
 exec pnpm dev
