@@ -79,6 +79,14 @@ about a minute and a half in total, in parallel. The Docker images, the slowest 
 built only when Dockerfiles, dependencies or build config change, and always on `main`.
 Changes to Markdown and `docs/` skip CI.
 
+## Booking as a customer
+
+The home page (<http://localhost:3000>) has **Book an appointment**: a list of businesses taking
+online bookings, with a search across names, areas and services. Each opens the business's
+booking page (`/b/<slug>`); no account is needed. Businesses appear there only if the owner turns
+on **Show on the BookEasy home page** in Settings (the demo and test businesses are on), and only
+while they have something bookable.
+
 ## The owner dashboard
 
 Log in as the demo owner and open **Bookings**: today's, upcoming and past bookings, filtered by
