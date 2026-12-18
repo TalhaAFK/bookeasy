@@ -1,6 +1,7 @@
-import type { BookingDto, BookingStatus } from '@bookeasy/shared';
+import type { BookingDto, BookingStatus, PaidVia, PaymentDto } from '@bookeasy/shared';
 
 export const STATUS_LABEL: Record<BookingStatus, string> = {
+  AWAITING_PAYMENT: 'Awaiting payment',
   PENDING: 'Pending',
   CONFIRMED: 'Confirmed',
   COMPLETED: 'Completed',
@@ -10,6 +11,7 @@ export const STATUS_LABEL: Record<BookingStatus, string> = {
 
 /** Badge colours. Every badge also carries its label, so colour is never the only signal. */
 export const STATUS_STYLE: Record<BookingStatus, string> = {
+  AWAITING_PAYMENT: 'bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200',
   PENDING: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
   CONFIRMED: 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200',
   COMPLETED: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
@@ -18,7 +20,10 @@ export const STATUS_STYLE: Record<BookingStatus, string> = {
 };
 
 /** The button label for moving a booking to each status. */
-export const ACTION_LABEL: Record<Exclude<BookingStatus, 'PENDING'>, string> = {
+export const ACTION_LABEL: Record<
+  Exclude<BookingStatus, 'PENDING' | 'AWAITING_PAYMENT'>,
+  string
+> = {
   CONFIRMED: 'Confirm',
   COMPLETED: 'Mark completed',
   NO_SHOW: 'Mark no-show',
@@ -29,4 +34,26 @@ export const SOURCE_LABEL: Record<BookingDto['source'], string> = {
   WEB: 'Booking page',
   ASSISTANT: 'AI assistant',
   DASHBOARD: 'Added by staff',
+};
+
+export const PAID_VIA_LABEL: Record<PaidVia, string> = {
+  CARD_ONLINE: 'Card (online)',
+  CASH: 'Cash',
+  CARD: 'Card machine',
+  BANK_TRANSFER: 'Bank transfer',
+};
+
+/** The payment badge's text: "Paid · Cash", "Unpaid", "Refunded". */
+export function paymentLabel(payment: PaymentDto): string {
+  if (payment.status === 'REFUNDED') return 'Refunded';
+  if (payment.status === 'PAID') {
+    return payment.paidVia ? `Paid · ${PAID_VIA_LABEL[payment.paidVia]}` : 'Paid';
+  }
+  return payment.method === 'ONLINE' ? 'Unpaid · card' : 'Unpaid';
+}
+
+export const PAYMENT_STYLE: Record<PaymentDto['status'], string> = {
+  PAID: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
+  UNPAID: 'bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-200',
+  REFUNDED: 'bg-muted text-muted-foreground',
 };

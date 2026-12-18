@@ -65,7 +65,7 @@ function StatsView({ stats }: { stats: StatsDto }) {
         <Tile
           label="Revenue estimate"
           value={money(totals.revenueMinor)}
-          note="Completed and booked; excludes no-shows"
+          note={`${money(totals.collectedMinor)} collected so far`}
         />
         <Tile
           label="Today"
@@ -121,7 +121,11 @@ function StatsView({ stats }: { stats: StatsDto }) {
           </p>
           <p>
             Revenue estimate: the price at the time of booking, for completed, confirmed and pending
-            bookings. Payments aren&apos;t tracked, so this is an estimate.
+            bookings (no-shows excluded).
+          </p>
+          <p>
+            Collected: bookings marked paid, by card online or in person (cash, card machine,
+            transfer). Refunds aren&apos;t counted.
           </p>
         </CardContent>
       </Card>
