@@ -109,6 +109,7 @@ test('a customer pays by card when booking; another pays at the business in cash
   await pickFirstTime(page);
   await page.getByLabel('Your name').fill('Hina Shah');
   await page.getByLabel('Email').fill(`hina-${id}@example.com`);
+  await page.getByRole('radio', { name: /^Cash/ }).check();
   await page.getByRole('button', { name: 'Confirm booking' }).click();
   await expect(page.getByRole('heading', { name: "You're booked!" })).toBeVisible();
 
@@ -120,9 +121,9 @@ test('a customer pays by card when booking; another pays at the business in cash
   await expect(ali.or(page.getByText('No bookings today.')).first()).toBeVisible();
   if (!(await ali.isVisible())) await page.getByRole('button', { name: 'Upcoming' }).click();
   await expect(ali.getByText('Paid · Card (online)')).toBeVisible();
-  await expect(hina.getByText('Unpaid', { exact: true })).toBeVisible();
+  await expect(hina.getByText('Unpaid · will pay cash')).toBeVisible();
   await hina.getByRole('button', { name: 'Mark as paid: Hina Shah' }).click();
-  await page.getByRole('button', { name: 'Cash' }).click();
+  await page.getByRole('button', { name: 'Cash (their choice)' }).click();
   await expect(hina.getByText('Paid · Cash')).toBeVisible();
 
   // The sandbox shows the card payment going to this business.

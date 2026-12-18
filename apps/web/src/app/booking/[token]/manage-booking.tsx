@@ -208,5 +208,8 @@ function paymentText(booking: ManagedBookingDto, price: string): string {
   }
   if (payment.method === 'ONLINE')
     return booking.status === 'CANCELLED' ? 'Not paid' : 'Not paid yet';
-  return 'Pay at the business (cash or card)';
+  if (payment.plannedVia === 'CASH') return 'Cash at the business';
+  if (payment.plannedVia === 'CARD') return 'Card at the business';
+  if (payment.plannedVia === 'BANK_TRANSFER') return 'Bank transfer to the business';
+  return 'Pay at the business';
 }

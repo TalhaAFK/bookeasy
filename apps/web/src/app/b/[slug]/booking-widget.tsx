@@ -6,11 +6,19 @@ import {
   formatMoney,
   type AvailabilityDto,
   type BookingConfirmationDto,
-  type PaymentMethod,
+  type InPersonPaidVia,
   type PublicBusinessDto,
 } from '@bookeasy/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banknote, CheckCircle2, Clock, CreditCard, Hourglass } from 'lucide-react';
+import {
+  Banknote,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Hourglass,
+  Landmark,
+  Store,
+} from 'lucide-react';
 import { DateTime } from 'luxon';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -51,12 +59,12 @@ export function BookingWidget({ business, today }: Props) {
   const [date, setDate] = useState(today);
   const [start, setStart] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<BookingConfirmationDto | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
-    business.onlinePayments === 'REQUIRED' ? 'ONLINE' : 'AT_VISIT',
+  // How the customer will pay. Always asked; card online only if the business takes it.
+  const [payment, setPayment] = useState<PaymentChoiceValue | null>(
+    business.onlinePayments === 'REQUIRED' ? 'ONLINE' : null,
   );
-  const payByCard =
-    business.onlinePayments === 'REQUIRED' ||
-    (business.onlinePayments === 'OPTIONAL' && paymentMethod === 'ONLINE');
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const payByCard = payment === 'ONLINE';
   const queryClient = useQueryClient();
 
   const service = business.services.find((s) => s.id === serviceId) ?? null;
@@ -95,6 +103,11 @@ export function BookingWidget({ business, today }: Props) {
 
   const onSubmit = form.handleSubmit(async (details) => {
     if (!serviceId || !start) return;
+    if (!payment) {
+      setPaymentError('Choose how you’ll pay');
+      document.getElementById('payment-choice')?.focus();
+      return;
+    }
     try {
       const booking = await api<BookingConfirmationDto>(`/public/b/${business.slug}/bookings`, {
         method: 'POST',
@@ -103,7 +116,9 @@ export function BookingWidget({ business, today }: Props) {
           ...(staffId !== ANY ? { staffId } : {}),
           start,
           ...details,
-          paymentMethod: payByCard ? 'ONLINE' : 'AT_VISIT',
+          ...(payment === 'ONLINE'
+            ? { paymentMethod: 'ONLINE' }
+            : { paymentMethod: 'AT_VISIT', plannedPaidVia: payment }),
         },
       });
       // Card payment: the slot is held while the customer pays on the payment page.
@@ -235,14 +250,16 @@ export function BookingWidget({ business, today }: Props) {
             <Field label="Notes for the business (optional)" error={errors.notes?.message}>
               {(p) => <Textarea {...p} rows={2} {...form.register('notes')} />}
             </Field>
-            {business.onlinePayments !== 'OFF' && (
-              <PaymentChoice
-                mode={business.onlinePayments}
-                value={paymentMethod}
-                onChange={setPaymentMethod}
-                price={formatMoney(service.priceMinor, business.currency)}
-              />
-            )}
+            <PaymentChoice
+              mode={business.onlinePayments}
+              value={payment}
+              onChange={(value) => {
+                setPayment(value);
+                setPaymentError(null);
+              }}
+              error={paymentError}
+              price={formatMoney(service.priceMinor, business.currency)}
+            />
             <Button type="submit" size="lg" disabled={isSubmitting}>
               {isSubmitting
                 ? payByCard
@@ -305,46 +322,84 @@ function OptionButton({
   );
 }
 
-/** How the customer pays: offered when the business takes card payments. */
+type PaymentChoiceValue = 'ONLINE' | InPersonPaidVia;
+
+const AT_BUSINESS: {
+  value: InPersonPaidVia;
+  icon: typeof Banknote;
+  title: string;
+  text: string;
+}[] = [
+  {
+    value: 'CASH',
+    icon: Banknote,
+    title: 'Cash',
+    text: 'Pay at the business after your appointment.',
+  },
+  {
+    value: 'CARD',
+    icon: Store,
+    title: 'Card at the business',
+    text: 'Pay on their card machine after your appointment.',
+  },
+  {
+    value: 'BANK_TRANSFER',
+    icon: Landmark,
+    title: 'Bank transfer',
+    text: 'Transfer to the business after your appointment.',
+  },
+];
+
+/** How the customer will pay: card now (if the business takes it) or at the business. */
 function PaymentChoice({
   mode,
   value,
   onChange,
+  error,
   price,
 }: {
-  mode: 'OPTIONAL' | 'REQUIRED';
-  value: PaymentMethod;
-  onChange: (value: PaymentMethod) => void;
+  mode: 'OFF' | 'OPTIONAL' | 'REQUIRED';
+  value: PaymentChoiceValue | null;
+  onChange: (value: PaymentChoiceValue) => void;
+  error: string | null;
   price: string;
 }) {
   if (mode === 'REQUIRED') {
     return (
-      <p className="bg-muted/50 flex items-start gap-2 rounded-lg p-3 text-sm">
-        <CreditCard className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <span>
-          This business takes payment when you book. You&apos;ll pay {price} by card on the next
-          page; if you cancel in time, it&apos;s refunded.
-        </span>
-      </p>
+      <div className="grid gap-2">
+        <p className="text-sm font-medium">Payment</p>
+        <p className="bg-muted/50 flex items-start gap-2 rounded-lg p-3 text-sm">
+          <CreditCard className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            This business takes payment when you book. You&apos;ll pay {price} by card on the next
+            page; if you cancel in time, it&apos;s refunded.
+          </span>
+        </p>
+      </div>
     );
   }
   const options = [
-    {
-      value: 'AT_VISIT' as const,
-      icon: Banknote,
-      title: 'Pay at the business',
-      text: 'Cash or card after your appointment.',
-    },
-    {
-      value: 'ONLINE' as const,
-      icon: CreditCard,
-      title: `Pay now by card · ${price}`,
-      text: 'Refunded if you cancel in time.',
-    },
+    ...(mode === 'OPTIONAL'
+      ? [
+          {
+            value: 'ONLINE' as const,
+            icon: CreditCard,
+            title: `Pay now by card · ${price}`,
+            text: 'Secure online payment. Refunded if you cancel in time.',
+          },
+        ]
+      : []),
+    ...AT_BUSINESS,
   ];
   return (
-    <fieldset className="grid gap-2">
-      <legend className="mb-2 text-sm font-medium">Payment</legend>
+    <fieldset
+      id="payment-choice"
+      tabIndex={-1}
+      className="grid gap-2 outline-none"
+      aria-describedby={error ? 'payment-error' : undefined}
+      aria-invalid={error ? true : undefined}
+    >
+      <legend className="mb-2 text-sm font-medium">How will you pay?</legend>
       <div className="grid gap-2 sm:grid-cols-2">
         {options.map((o) => (
           <label
@@ -352,11 +407,12 @@ function PaymentChoice({
             className={cn(
               'hover:bg-muted/50 flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm',
               value === o.value && 'border-primary ring-primary/30 ring-2',
+              error && 'border-destructive',
             )}
           >
             <input
               type="radio"
-              name="paymentMethod"
+              name="payment"
               value={o.value}
               checked={value === o.value}
               onChange={() => onChange(o.value)}
@@ -371,6 +427,11 @@ function PaymentChoice({
           </label>
         ))}
       </div>
+      {error && (
+        <p id="payment-error" role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -414,7 +475,7 @@ function Confirmation({
           <dt className="text-muted-foreground">Price</dt>
           <dd>{formatMoney(booking.service.priceMinor, booking.service.currency)}</dd>
           <dt className="text-muted-foreground">Payment</dt>
-          <dd>Pay at the business</dd>
+          <dd>{plannedText(booking.payment.plannedVia)}</dd>
           <dt className="text-muted-foreground">Name</dt>
           <dd>{booking.customer.name}</dd>
         </dl>
@@ -431,4 +492,11 @@ function Confirmation({
       </CardContent>
     </Card>
   );
+}
+
+function plannedText(via: InPersonPaidVia | null): string {
+  if (via === 'CASH') return 'Cash at the business';
+  if (via === 'CARD') return 'Card at the business';
+  if (via === 'BANK_TRANSFER') return 'Bank transfer to the business';
+  return 'Pay at the business';
 }

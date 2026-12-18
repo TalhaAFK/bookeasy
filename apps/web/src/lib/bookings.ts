@@ -49,8 +49,16 @@ export function paymentLabel(payment: PaymentDto): string {
   if (payment.status === 'PAID') {
     return payment.paidVia ? `Paid · ${PAID_VIA_LABEL[payment.paidVia]}` : 'Paid';
   }
-  return payment.method === 'ONLINE' ? 'Unpaid · card' : 'Unpaid';
+  if (payment.method === 'ONLINE') return 'Unpaid · card';
+  return payment.plannedVia ? `Unpaid · ${PLANNED_LABEL[payment.plannedVia]}` : 'Unpaid';
 }
+
+/** What the customer said they'd pay with, in the "Unpaid · …" badge. */
+const PLANNED_LABEL: Record<Exclude<PaidVia, 'CARD_ONLINE'>, string> = {
+  CASH: 'will pay cash',
+  CARD: 'will pay by card',
+  BANK_TRANSFER: 'will transfer',
+};
 
 export const PAYMENT_STYLE: Record<PaymentDto['status'], string> = {
   PAID: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',

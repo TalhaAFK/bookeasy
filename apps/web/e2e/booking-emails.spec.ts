@@ -41,6 +41,7 @@ test('the customer is emailed, cancels from the link, and both sides hear about 
   await times.getByRole('button').first().click();
   await page.getByLabel('Your name').fill('Sara Khan');
   await page.getByLabel('Email').fill(email);
+  await page.getByRole('radio', { name: /^Card at the business/ }).check();
   await page.getByRole('button', { name: 'Confirm booking' }).click();
   await expect(page.getByText(`We've emailed the details to ${email}`)).toBeVisible();
 

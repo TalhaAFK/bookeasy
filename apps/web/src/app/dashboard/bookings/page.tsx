@@ -511,16 +511,19 @@ function BookingCard({
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
-            {IN_PERSON_PAID_VIA.map((via) => (
-              <Button
-                key={via}
-                variant="outline"
-                disabled={saving}
-                onClick={() => void recordPayment({ status: 'PAID', paidVia: via })}
-              >
-                {PAID_VIA_LABEL[via]}
-              </Button>
-            ))}
+            {[...IN_PERSON_PAID_VIA]
+              .sort((a, b) => Number(b === payment.plannedVia) - Number(a === payment.plannedVia))
+              .map((via) => (
+                <Button
+                  key={via}
+                  variant={via === payment.plannedVia ? 'default' : 'outline'}
+                  disabled={saving}
+                  onClick={() => void recordPayment({ status: 'PAID', paidVia: via })}
+                >
+                  {PAID_VIA_LABEL[via]}
+                  {via === payment.plannedVia && ' (their choice)'}
+                </Button>
+              ))}
           </div>
         </DialogContent>
       </Dialog>
